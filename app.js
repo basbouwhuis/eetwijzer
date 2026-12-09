@@ -1,0 +1,1143 @@
+// =========================================================
+// Eetwijzer — alle logica, volledig lokaal (geen server, geen login).
+// =========================================================
+(() => {
+  "use strict";
+
+  // ---------- storage ----------
+  const KEYS = {
+    favorites: "eetwijzer:favorites",
+    log: "eetwijzer:log",
+    weight: "eetwijzer:weight",
+    settings: "eetwijzer:settings",
+    hydration: "eetwijzer:hydration",
+    weekplan: "eetwijzer:weekplan",
+    planSyncDate: "eetwijzer:planSyncDate",
+  };
+
+  function load(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+  function save(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+  }
+
+  let favorites = load(KEYS.favorites, []);
+  let log = load(KEYS.log, []);
+  let weight = load(KEYS.weight, []);
+  let hydration = load(KEYS.hydration, {});
+  let weekplan = load(KEYS.weekplan, {});
+  let planSyncDate = load(KEYS.planSyncDate, "");
+  let settings = load(KEYS.settings, {
+    goalMode: "manual",
+    manualGoal: 2000,
+    profile: { sex: "vrouw", age: 30, heightCm: 170, weightKg: 70, activity: 1.55 },
+  });
+
+  const GLASSES_PER_DAY = 8;
+  const ML_PER_GLASS = 250; // 8 x 250ml = 2 liter per day
+  const ML_GOAL = GLASSES_PER_DAY * ML_PER_GLASS;
+
+  function hydrationCountFor(dateISO) {
+    return hydration[dateISO] || 0;
+  }
+  function setHydrationCount(dateISO, count) {
+    hydration[dateISO] = Math.max(0, Math.min(GLASSES_PER_DAY, count));
+    save(KEYS.hydration, hydration);
+  }
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  function toISODate(d) {
+    const tzOffsetMs = d.getTimezoneOffset() * 60000;
+    return new Date(d.getTime() - tzOffsetMs).toISOString().slice(0, 10);
+  }
+  const todayISO = toISODate(new Date());
+
+  function currentGoal() {
+    if (settings.goalMode === "calculated") {
+      return computeTDEE(settings.profile);
+    }
+    return Number(settings.manualGoal) || 2000;
+  }
+
+  function computeTDEE(p) {
+    const w = Number(p.weightKg) || 0;
+    const h = Number(p.heightCm) || 0;
+    const a = Number(p.age) || 0;
+    const base = 10 * w + 6.25 * h - 5 * a + (p.sex === "man" ? 5 : -161);
+    const act = Number(p.activity) || 1.2;
+    return Math.max(0, Math.round(base * act));
+  }
+
+  function guessMealForNow() {
+    const hr = new Date().getHours();
+    if (hr < 11) return "ontbijt";
+    if (hr < 15) return "lunch";
+    if (hr < 21) return "diner";
+    return "snack";
+  }
+
+  const MEAL_ORDER = ["ontbijt", "lunch", "diner", "snack", "fruit"];
+  const MEAL_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner", snack: "Snack", fruit: "Fruit" };
+
+  // Quick-pick fruit presets shown in the add-entry sheet when "Fruit" is
+  // selected — tapping one logs it instantly (kcal are per usual portion,
+  // provided by Bas; weighed items note the gram amount in the name itself).
+  const FRUIT_PRESETS = [
+    { name: "Appel", kcal: 81 },
+    { name: "Banaan", kcal: 124 },
+    { name: "Peer", kcal: 82 },
+    { name: "Mandarijn", kcal: 25 },
+    { name: "Sinaasappel", kcal: 61 },
+    { name: "Druiven (100 g)", kcal: 75 },
+    { name: "Aardbeien (100 g)", kcal: 29 },
+    { name: "Kiwi", kcal: 51 },
+    { name: "Ananas (100 g)", kcal: 57 },
+  ];
+
+  // Same idea for "Snack" — from Bas's top-10 gezonde tussendoortjes list,
+  // skipping Hüttenkäse and Edamame (sojaboontjes) per his request. Snack
+  // names run much longer than fruit names (gram weights, compound words
+  // like "hüttenkäse"), so on the narrowest current iPhone (SE, 375pt) even
+  // the two *shortest* remaining chips don't fit side by side — each chip
+  // ends up on its own row. "Max 5 rows" therefore means 5 items here;
+  // Bas swapped Gekookt ei out for Magere kwark.
+  const SNACK_PRESETS = [
+    { name: "Komkommer (150 g)", kcal: 18 },
+    { name: "Snoeptomaatjes (150 g)", kcal: 27 },
+    { name: "Rijstwafel naturel", kcal: 30 },
+    { name: "Worteltjes (100 g)", kcal: 41 },
+    { name: "Magere kwark (150 g)", kcal: 85 },
+  ];
+
+  // Which meal segments in the add-entry sheet get a quick-pick chip row.
+  const MEAL_QUICK_PICKS = { fruit: FRUIT_PRESETS, snack: SNACK_PRESETS };
+
+  // Planning only plans the three main moments — snacks/fruit are handled
+  // ad-hoc on the day itself (see Vandaag), not scheduled in advance.
+  const PLAN_MEAL_ORDER = ["ontbijt", "lunch", "diner"];
+
+  function favoriteById(id) {
+    return favorites.find((f) => f.id === id);
+  }
+
+  // ---------- recipe categorization (basis & keuken) ----------
+  // Best-effort guess from the recipe name, always editable afterwards —
+  // used so autofill in Planning can mix rice/pasta/potatoes/salad and
+  // cuisines across the week instead of repeating the same thing.
+  const BASIS_LABELS = { rijst: "Rijst", pasta: "Pasta", aardappelen: "Aardappelen", salade: "Salade" };
+
+  function guessBasis(name) {
+    const n = name.toLowerCase();
+    if (/\b(rijst|nasi|risotto|paella)/.test(n)) return "rijst";
+    if (/\b(pasta|spaghetti|macaroni|penne|lasagn|tagliatelle|noedels|ramen)/.test(n)) return "pasta";
+    if (/\b(aardappel|puree|stamppot|gratin|frieten|patat)/.test(n)) return "aardappelen";
+    if (/\b(salad)/.test(n)) return "salade";
+    return "anders";
+  }
+
+  function guessKeuken(name) {
+    const n = name.toLowerCase();
+    if (/\b(pasta|spaghetti|risotto|pizza|italiaan|lasagn|carbonara)/.test(n)) return "Italiaans";
+    if (/\b(curry|wok|noedels|teriyaki|aziatisch|chinees|thais|indonesisch|japans|sushi|nasi|ramen)/.test(n)) return "Aziatisch";
+    if (/\b(taco|burrito|mexicaan|chili|quesadilla|nacho)/.test(n)) return "Mexicaans";
+    if (/\b(hutspot|stamppot|hachee|boerenkool|zuurkool|erwtensoep|nederland)/.test(n)) return "Nederlands";
+    if (/\b(falafel|hummus|shakshuka|mediterran|griek|couscous)/.test(n)) return "Mediterraans";
+    return "Overig";
+  }
+
+  const MOMENT_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner" };
+
+  function guessMoment(name) {
+    const n = name.toLowerCase();
+    if (/\b(ontbijt|havermout|muesli|yoghurt|kwark|pannenkoek|smoothie|wentelteef|croissant|toast|granola|overnight)/.test(n)) return "ontbijt";
+    if (/\b(lunch|broodje|soep|wrap|bagel|sandwich|salad)/.test(n)) return "lunch";
+    return "diner";
+  }
+
+  function recipeMetaText(f) {
+    const parts = [f.kcal + " kcal"];
+    if (f.moment && MOMENT_LABELS[f.moment]) parts.push(MOMENT_LABELS[f.moment]);
+    if (f.basis && BASIS_LABELS[f.basis]) parts.push(BASIS_LABELS[f.basis]);
+    if (f.keuken && f.keuken !== "Overig") parts.push(f.keuken);
+    return parts.join(" · ");
+  }
+
+  // ---------- toast ----------
+  let toastTimer = null;
+  function toast(msg) {
+    let el = document.getElementById("toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "toast";
+      el.style.cssText =
+        "position:fixed;left:50%;bottom:150px;transform:translateX(-50%);" +
+        "background:#223324;color:#fff;padding:10px 18px;border-radius:999px;" +
+        "font-size:14px;z-index:99;opacity:0;transition:opacity .25s;pointer-events:none;";
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    requestAnimationFrame(() => (el.style.opacity = "1"));
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (el.style.opacity = "0"), 1600);
+  }
+
+  // ---------- view switching ----------
+  const views = ["today", "week", "dashboard", "recipes", "settings"];
+  let currentView = "today";
+
+  function switchView(name) {
+    currentView = name;
+    views.forEach((v) => {
+      const el = document.getElementById("view-" + v);
+      if (el) el.hidden = v !== name;
+    });
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.view === name);
+    });
+    document.getElementById("fab-add").style.display = name === "week" ? "none" : "";
+    if (name === "today") renderToday();
+    if (name === "week") renderPlan();
+    if (name === "dashboard") renderDashboard();
+    if (name === "recipes") renderRecipes();
+    if (name === "settings") renderSettings();
+  }
+
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+  document.getElementById("btn-open-settings").addEventListener("click", () => switchView("settings"));
+  document.getElementById("btn-close-settings").addEventListener("click", () => switchView("today"));
+
+  // ---------- RENDER: today ----------
+  const RING_R = 92;
+  const RING_CIRC = 2 * Math.PI * RING_R;
+  // Two rings share this exact markup/logic: a full-size one on Vandaag
+  // (id prefix "today-ring") for at-a-glance tracking while logging, and a
+  // smaller one on Dashboard (id prefix "ring") alongside the week/weight
+  // overview. Both must always keep working — see [[project-eetwijzer]].
+  ["ring-progress", "today-ring-progress"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.style.strokeDasharray = RING_CIRC.toFixed(1);
+  });
+
+  // Mini progress rings around the water/fruit circles next to the big one.
+  const MINI_RING_R = 47;
+  const MINI_RING_CIRC = 2 * Math.PI * MINI_RING_R;
+  ["water-ring-progress", "fruit-ring-progress"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.style.strokeDasharray = MINI_RING_CIRC.toFixed(1);
+  });
+
+  function setMiniRing(id, pct) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(1, pct));
+    el.style.strokeDashoffset = (MINI_RING_CIRC * (1 - clamped)).toFixed(1);
+  }
+
+  function entriesForDate(dateISO) {
+    return log.filter((e) => e.dateISO === dateISO);
+  }
+
+  function renderRing(prefix) {
+    const progressEl = document.getElementById(prefix + "-progress");
+    const numberEl = document.getElementById(prefix + "-number");
+    const subEl = document.getElementById(prefix + "-sub");
+    if (!progressEl || !numberEl || !subEl) return;
+
+    const todays = entriesForDate(todayISO);
+    const total = todays.reduce((s, e) => s + e.kcal, 0);
+    const goal = currentGoal();
+    const pct = goal > 0 ? Math.min(total / goal, 1) : 0;
+
+    progressEl.style.strokeDashoffset = (RING_CIRC * (1 - pct)).toFixed(1);
+    progressEl.classList.toggle("is-over", total > goal);
+    numberEl.textContent = total;
+    if (total > goal) {
+      subEl.textContent = (total - goal) + " kcal boven streefdoel";
+    } else {
+      subEl.textContent = (goal - total) + " kcal nog over";
+    }
+  }
+
+  function renderToday() {
+    document.getElementById("today-date").textContent = new Date().toLocaleDateString("nl-NL", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+
+    renderRing("today-ring");
+
+    const todays = entriesForDate(todayISO);
+
+    // grouped log list
+    const listEl = document.getElementById("log-list");
+    listEl.innerHTML = "";
+    let anyEntries = false;
+    MEAL_ORDER.forEach((meal) => {
+      const items = todays.filter((e) => e.meal === meal);
+      if (items.length === 0) return;
+      anyEntries = true;
+      const label = document.createElement("p");
+      label.className = "log-group-label";
+      label.textContent = MEAL_LABELS[meal];
+      listEl.appendChild(label);
+      items.forEach((e) => {
+        const row2 = document.createElement("div");
+        row2.className = "log-row";
+        row2.innerHTML =
+          '<span class="log-row-name"></span>' +
+          '<span style="display:flex;align-items:center;">' +
+          '<span class="log-row-kcal"></span>' +
+          '<button class="log-row-del" aria-label="Verwijderen">✕</button>' +
+          "</span>";
+        row2.querySelector(".log-row-name").textContent = e.name;
+        row2.querySelector(".log-row-kcal").textContent = e.kcal + " kcal";
+        row2.querySelector(".log-row-del").addEventListener("click", () => {
+          log = log.filter((x) => x.id !== e.id);
+          save(KEYS.log, log);
+          renderToday();
+        });
+        listEl.appendChild(row2);
+      });
+    });
+    document.getElementById("today-empty-hint").hidden = anyEntries;
+
+    renderHydration();
+    renderFruit();
+  }
+
+  // ---------- RENDER: water (mini circle next to the ring) ----------
+  function renderHydration() {
+    const count = hydrationCountFor(todayISO);
+    document.getElementById("water-count").textContent = count;
+    const liters = ((count * ML_PER_GLASS) / 1000).toFixed(2).replace(".", ",");
+    document.getElementById("water-liters").textContent = liters + " L";
+    setMiniRing("water-ring-progress", count / GLASSES_PER_DAY);
+  }
+
+  document.getElementById("btn-water-plus").addEventListener("click", () => {
+    setHydrationCount(todayISO, hydrationCountFor(todayISO) + 1);
+    renderHydration();
+  });
+  document.getElementById("btn-water-minus").addEventListener("click", () => {
+    setHydrationCount(todayISO, hydrationCountFor(todayISO) - 1);
+    renderHydration();
+  });
+
+  // ---------- RENDER: fruit (mini circle next to the ring) ----------
+  // Fruit is just its own meal category now (see meal-segmented "Fruit"
+  // option) — logged the same way as any other food, so the count here is
+  // simply today's number of "fruit" log entries. No separate storage.
+  function renderFruit() {
+    const count = entriesForDate(todayISO).filter((e) => e.meal === "fruit").length;
+    document.getElementById("fruit-count").textContent = count;
+    setMiniRing("fruit-ring-progress", count / 2);
+  }
+
+  // ---------- RENDER: week ----------
+  function startOfIsoWeek(date) {
+    const d = new Date(date);
+    const day = (d.getDay() + 6) % 7; // Monday = 0
+    d.setDate(d.getDate() - day);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }
+
+  // ---------- RENDER: dashboard (calorieën + gewicht) ----------
+  function renderDashboard() {
+    renderRing("ring");
+
+    renderCalorieWeek();
+    renderWeightView();
+  }
+
+  function renderCalorieWeek() {
+    const monday = startOfIsoWeek(new Date());
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      days.push(d);
+    }
+    const sunday = days[6];
+    document.getElementById("week-range").textContent =
+      monday.toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) +
+      " – " +
+      sunday.toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+
+    const goal = currentGoal();
+    const dayTotals = days.map((d) => {
+      const iso = toISODate(d);
+      return entriesForDate(iso).reduce((s, e) => s + e.kcal, 0);
+    });
+
+    const total = dayTotals.reduce((a, b) => a + b, 0);
+    document.getElementById("week-total").textContent = total;
+    document.getElementById("week-avg").textContent = Math.round(total / 7);
+
+    const maxVal = Math.max(goal, ...dayTotals, 1);
+    const goalPct = Math.min((goal / maxVal) * 100, 100);
+    document.getElementById("week-goal-line").style.bottom = goalPct + "%";
+
+    const chart = document.getElementById("bar-chart");
+    chart.innerHTML = "";
+    const dayLabels = ["ma", "di", "wo", "do", "vr", "za", "zo"];
+    dayTotals.forEach((val, i) => {
+      const col = document.createElement("div");
+      col.className = "bar-col";
+      const bar = document.createElement("div");
+      bar.className = "bar" + (val > goal ? " is-over" : "");
+      const h = Math.max((val / maxVal) * 100, val > 0 ? 3 : 0);
+      bar.style.height = h + "%";
+      const lbl = document.createElement("span");
+      lbl.className = "bar-day-label";
+      lbl.textContent = dayLabels[i];
+      col.appendChild(bar);
+      col.appendChild(lbl);
+      chart.appendChild(col);
+    });
+  }
+
+  // ---------- RENDER: weight ----------
+  function renderWeightView() {
+    const sorted = [...weight].sort((a, b) => (a.dateISO < b.dateISO ? -1 : 1));
+    document.getElementById("weight-latest").textContent =
+      sorted.length > 0 ? sorted[sorted.length - 1].kg + " kg" : "—";
+
+    document.getElementById("weight-empty-hint").hidden = sorted.length > 0;
+
+    const svg = document.getElementById("weight-svg");
+    svg.innerHTML = "";
+    if (sorted.length >= 1) {
+      const recent = sorted.slice(-20);
+      const vals = recent.map((r) => r.kg);
+      const min = Math.min(...vals);
+      const max = Math.max(...vals);
+      const span = max - min || 1;
+      const padX = 16, padY = 16, w = 320 - padX * 2, h = 160 - padY * 2;
+      const pts = recent.map((r, i) => {
+        const x = padX + (recent.length === 1 ? w / 2 : (i / (recent.length - 1)) * w);
+        const y = padY + h - ((r.kg - min) / span) * h;
+        return [x, y];
+      });
+      if (pts.length > 1) {
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+        path.setAttribute("points", pts.map((p) => p.join(",")).join(" "));
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", "#4C7A52");
+        path.setAttribute("stroke-width", "2.5");
+        path.setAttribute("stroke-linecap", "round");
+        path.setAttribute("stroke-linejoin", "round");
+        svg.appendChild(path);
+      }
+      pts.forEach((p) => {
+        const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        c.setAttribute("cx", p[0]);
+        c.setAttribute("cy", p[1]);
+        c.setAttribute("r", "3.5");
+        c.setAttribute("fill", "#4C7A52");
+        svg.appendChild(c);
+      });
+    }
+
+    const listEl = document.getElementById("weight-list");
+    listEl.innerHTML = "";
+    sorted
+      .slice()
+      .reverse()
+      .slice(0, 10)
+      .forEach((w) => {
+        const row = document.createElement("div");
+        row.className = "weight-row";
+        const d = new Date(w.dateISO + "T00:00:00");
+        row.innerHTML =
+          "<span>" +
+          d.toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) +
+          "</span><span>" +
+          w.kg +
+          " kg</span>";
+        listEl.appendChild(row);
+      });
+  }
+
+  // ---------- RENDER: planning (komende 7 dagen) ----------
+  function next7Dates() {
+    const base = new Date(todayISO + "T00:00:00");
+    const out = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(base);
+      d.setDate(base.getDate() + i);
+      out.push(toISODate(d));
+    }
+    return out;
+  }
+
+  function dayLabel(dateISO, i) {
+    const d = new Date(dateISO + "T00:00:00");
+    const weekday = d.toLocaleDateString("nl-NL", { weekday: "long" });
+    const short = d.toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+    const cap = weekday.charAt(0).toUpperCase() + weekday.slice(1);
+    return (i === 0 ? "Vandaag · " : "") + cap + " " + short;
+  }
+
+  function getPlanDay(dateISO) {
+    return Object.assign({ ontbijt: null, lunch: null, diner: null }, weekplan[dateISO] || {});
+  }
+
+  // Just writes the slot, no side effects — used both by setPlanSlot below
+  // and by the reverse Vandaag → Planning sync (see syncLogToPlanSlot),
+  // which pushes its own log entry itself and would otherwise risk a second,
+  // redundant one via setPlanSlot's auto-log check.
+  function setPlanSlotOnly(dateISO, meal, value) {
+    const day = getPlanDay(dateISO);
+    day[meal] = value;
+    weekplan[dateISO] = day;
+    save(KEYS.weekplan, weekplan);
+  }
+
+  // A plan slot holds either a favorite id (string, the normal case — picked
+  // via Planning or via "+ Kies recept" in Vandaag) or an ad-hoc
+  // {name, kcal} object (set when Bas logs something in Vandaag by typing a
+  // name/kcal manually, with no matching favorite to reference). This
+  // resolves either shape to a plain {name, kcal}-ish object, or null.
+  function resolvePlanSlot(value) {
+    if (!value) return null;
+    return typeof value === "string" ? favoriteById(value) : value;
+  }
+
+  function setPlanSlot(dateISO, meal, favoriteId) {
+    setPlanSlotOnly(dateISO, meal, favoriteId);
+
+    // Planning for today logs it straight away — no separate "confirm" step.
+    // Only ever adds; never removes a log entry here, so a manual delete from
+    // the log list always wins and this won't silently re-add it.
+    if (dateISO === todayISO && favoriteId) {
+      const f = favoriteById(favoriteId);
+      if (f) {
+        const alreadyLogged = log.some(
+          (e) => e.dateISO === todayISO && e.meal === meal && e.name === f.name
+        );
+        if (!alreadyLogged) {
+          log.push({ id: uid(), dateISO: todayISO, meal, name: f.name, kcal: f.kcal });
+          save(KEYS.log, log);
+        }
+      }
+    }
+  }
+
+  // Reverse direction: logging something in Vandaag for ontbijt/lunch/diner
+  // also fills today's Planning slot for that moment, so Planning always
+  // reflects what was actually eaten today. `favoriteIdOrAdhoc` is either a
+  // favorite id (when logged via "+ Kies recept") or a {name, kcal} object
+  // (when logged manually, with no favorite behind it). Only one item fits
+  // per moment in the planning grid, so this overwrites whatever was there —
+  // same "last pick wins" behavior as setting a plan slot directly.
+  function syncLogToPlanSlot(meal, favoriteIdOrAdhoc) {
+    if (!PLAN_MEAL_ORDER.includes(meal)) return;
+    setPlanSlotOnly(todayISO, meal, favoriteIdOrAdhoc);
+  }
+
+  // Catches plans made for a day before it became "today": once per calendar
+  // day (guarded by planSyncDate so it never re-runs the same day), logs any
+  // meal still planned for today that isn't logged yet. Never removes a log
+  // entry, so it can't fight a manual deletion made earlier that same day.
+  function syncPlanToLogForToday() {
+    if (planSyncDate === todayISO) return;
+    const day = getPlanDay(todayISO);
+    PLAN_MEAL_ORDER.forEach((meal) => {
+      const favId = day[meal];
+      if (!favId) return;
+      const f = favoriteById(favId);
+      if (!f) return;
+      const alreadyLogged = log.some(
+        (e) => e.dateISO === todayISO && e.meal === meal && e.name === f.name
+      );
+      if (!alreadyLogged) {
+        log.push({ id: uid(), dateISO: todayISO, meal, name: f.name, kcal: f.kcal });
+      }
+    });
+    save(KEYS.log, log);
+    planSyncDate = todayISO;
+    save(KEYS.planSyncDate, planSyncDate);
+  }
+
+  // Daily budget for the three planned meals: streefdoel minus room for the
+  // two fruit pieces plus a little extra, so there's still space left for a
+  // self-added snack during the day.
+  const FRUIT_KCAL_RESERVE = 200; // ~2 pieces of fruit, e.g. banaan + appel
+  function mealBudget() {
+    const snackBuffer = 150;
+    return Math.max(0, currentGoal() - FRUIT_KCAL_RESERVE - snackBuffer);
+  }
+
+  let pickTarget = null; // { dateISO, meal, mode: "plan" | "log" }
+
+  function renderPlan() {
+    const days = next7Dates();
+    document.getElementById("plan-range").textContent =
+      new Date(days[0] + "T00:00:00").toLocaleDateString("nl-NL", { day: "numeric", month: "short" }) +
+      " – " +
+      new Date(days[6] + "T00:00:00").toLocaleDateString("nl-NL", { day: "numeric", month: "short" });
+
+    const budget = mealBudget();
+    const listEl = document.getElementById("plan-list");
+    listEl.innerHTML = "";
+
+    days.forEach((dateISO, i) => {
+      const planDay = getPlanDay(dateISO);
+      const card = document.createElement("div");
+      card.className = "plan-day" + (i === 0 ? " is-today" : "");
+
+      let plannedKcal = 0;
+      PLAN_MEAL_ORDER.forEach((meal) => {
+        const f = resolvePlanSlot(planDay[meal]);
+        if (f) plannedKcal += f.kcal;
+      });
+
+      const header = document.createElement("div");
+      header.className = "plan-day-header";
+      header.innerHTML =
+        '<span class="plan-day-name"></span><span class="plan-day-kcal"></span>';
+      header.querySelector(".plan-day-name").textContent = dayLabel(dateISO, i);
+      const kcalEl = header.querySelector(".plan-day-kcal");
+      if (plannedKcal > 0) {
+        kcalEl.textContent = "~" + plannedKcal + " / " + budget + " kcal";
+        kcalEl.classList.toggle("is-over", plannedKcal > budget);
+      } else {
+        kcalEl.textContent = "";
+      }
+      card.appendChild(header);
+
+      PLAN_MEAL_ORDER.forEach((meal) => {
+        const favId = planDay[meal];
+        const f = resolvePlanSlot(favId);
+        const slot = document.createElement("div");
+        slot.className = "plan-slot";
+
+        const label = document.createElement("span");
+        label.className = "plan-slot-label";
+        label.textContent = MEAL_LABELS[meal];
+        slot.appendChild(label);
+
+        const valueBtn = document.createElement("button");
+        valueBtn.className = "plan-slot-value" + (f ? "" : " is-empty");
+        valueBtn.textContent = f ? f.name + " · " + f.kcal + " kcal" : "+ kies recept";
+        valueBtn.addEventListener("click", () => openPicker(dateISO, meal));
+        slot.appendChild(valueBtn);
+
+        if (f) {
+          const clearBtn = document.createElement("button");
+          clearBtn.className = "plan-slot-clear";
+          clearBtn.setAttribute("aria-label", "Moment leegmaken");
+          clearBtn.textContent = "✕";
+          clearBtn.addEventListener("click", () => {
+            setPlanSlot(dateISO, meal, null);
+            renderPlan();
+          });
+          slot.appendChild(clearBtn);
+        }
+
+        card.appendChild(slot);
+      });
+
+      listEl.appendChild(card);
+    });
+  }
+
+  function openPicker(dateISO, meal, mode) {
+    mode = mode || "plan";
+    pickTarget = { dateISO, meal, mode };
+    document.getElementById("pick-recipe-title").textContent =
+      mode === "log"
+        ? MEAL_LABELS[meal] + " — kies een recept"
+        : MEAL_LABELS[meal] + " — " + dayLabel(dateISO, next7Dates().indexOf(dateISO));
+    document.getElementById("btn-clear-pick").hidden = mode === "log";
+    renderPickerList();
+    openSheet("sheet-pick-recipe");
+  }
+
+  function renderPickerList() {
+    const listEl = document.getElementById("pick-recipe-list");
+    listEl.innerHTML = "";
+    document.getElementById("pick-recipe-empty-hint").hidden = favorites.length > 0;
+    // Full freedom to pick anything — but favorites tagged for this exact
+    // moment are shown first, as a convenience, not a restriction.
+    const targetMeal = pickTarget && pickTarget.meal;
+    const sorted = [...favorites].sort((a, b) => {
+      const aMatch = a.moment === targetMeal ? 0 : 1;
+      const bMatch = b.moment === targetMeal ? 0 : 1;
+      return aMatch - bMatch;
+    });
+    sorted.forEach((f) => {
+      const btn = document.createElement("button");
+      btn.className = "pick-option";
+      btn.innerHTML =
+        '<span><span class="pick-option-name"></span><br><span class="pick-option-meta"></span></span>';
+      btn.querySelector(".pick-option-name").textContent = f.name;
+      btn.querySelector(".pick-option-meta").textContent = recipeMetaText(f);
+      btn.addEventListener("click", () => {
+        if (!pickTarget) return;
+        if (pickTarget.mode === "log") {
+          // called from the "Iets gegeten" sheet — log it to today directly,
+          // and mirror it into today's Planning slot for this moment too
+          // (see syncLogToPlanSlot), so Planning always matches what was
+          // actually eaten.
+          log.push({ id: uid(), dateISO: todayISO, meal: pickTarget.meal, name: f.name, kcal: f.kcal });
+          save(KEYS.log, log);
+          syncLogToPlanSlot(pickTarget.meal, f.id);
+          closeSheets();
+          switchView("today");
+          toast(f.name + " toegevoegd");
+          return;
+        }
+        const isToday = pickTarget.dateISO === todayISO;
+        setPlanSlot(pickTarget.dateISO, pickTarget.meal, f.id);
+        closeSheets();
+        renderPlan();
+        if (isToday) toast(f.name + " gelogd voor vandaag");
+      });
+      listEl.appendChild(btn);
+    });
+  }
+
+  document.getElementById("btn-cancel-pick").addEventListener("click", closeSheets);
+  document.getElementById("btn-clear-pick").addEventListener("click", () => {
+    if (pickTarget) setPlanSlot(pickTarget.dateISO, pickTarget.meal, null);
+    closeSheets();
+    renderPlan();
+  });
+
+  // ---------- autofill ----------
+  // Fills only empty slots. For each day we walk ontbijt → lunch → diner,
+  // keeping a running calorie total so the three planned meals together stay
+  // within the daily meal budget (goal minus room for fruit/snack). For each
+  // slot we first narrow to favorites tagged for that moment (falling back
+  // to all favorites if none are tagged yet — see [[project-eetwijzer]]
+  // guessMoment), then prefer ones that still fit the remaining budget, then
+  // pick whichever is least-used historically while nudging away from
+  // repeating yesterday's basis/keuken for that same moment.
+  function usageCounts() {
+    const counts = {};
+    favorites.forEach((f) => (counts[f.id] = 0));
+    log.forEach((e) => {
+      const f = favorites.find((x) => x.name === e.name);
+      if (f) counts[f.id]++;
+    });
+    return counts;
+  }
+
+  function autofillWeek() {
+    if (favorites.length === 0) {
+      toast("Voeg eerst favorieten toe om automatisch te kunnen invullen.");
+      return;
+    }
+    const counts = usageCounts();
+    const days = next7Dates();
+    const budget = mealBudget();
+    const recentBasis = {};
+    const recentKeuken = {};
+
+    days.forEach((dateISO) => {
+      const day = getPlanDay(dateISO);
+      let dayTotal = 0;
+
+      // account for slots already filled (manually or from a previous
+      // autofill run, or mirrored in from a Vandaag log entry), both for
+      // the budget and the diversity trackers
+      PLAN_MEAL_ORDER.forEach((meal) => {
+        const existingId = day[meal];
+        if (!existingId) return;
+        const f = resolvePlanSlot(existingId);
+        if (f) {
+          dayTotal += f.kcal;
+          recentBasis[meal] = f.basis;
+          recentKeuken[meal] = f.keuken;
+        }
+      });
+
+      PLAN_MEAL_ORDER.forEach((meal) => {
+        if (day[meal]) return; // already filled, leave it alone
+
+        const momentMatches = favorites.filter((f) => f.moment === meal);
+        const pool = momentMatches.length > 0 ? momentMatches : favorites;
+
+        const remaining = budget - dayTotal;
+        const fitting = pool.filter((f) => f.kcal <= remaining);
+        const candidates = fitting.length > 0 ? fitting : pool;
+
+        let best = null;
+        let bestScore = Infinity;
+        candidates.forEach((f) => {
+          let score = (counts[f.id] || 0) * 10;
+          if (f.basis && f.basis === recentBasis[meal]) score += 3;
+          if (f.keuken && f.keuken === recentKeuken[meal]) score += 1;
+          if (score < bestScore) {
+            bestScore = score;
+            best = f;
+          }
+        });
+
+        if (best) {
+          setPlanSlot(dateISO, meal, best.id);
+          counts[best.id] = (counts[best.id] || 0) + 1;
+          dayTotal += best.kcal;
+          recentBasis[meal] = best.basis;
+          recentKeuken[meal] = best.keuken;
+        }
+      });
+    });
+
+    renderPlan();
+    toast("Week aangevuld");
+  }
+
+  document.getElementById("btn-autofill-week").addEventListener("click", autofillWeek);
+
+  // ---------- RENDER: recipes ----------
+  function renderRecipes() {
+    const listEl = document.getElementById("recipe-list");
+    listEl.innerHTML = "";
+    document.getElementById("recipes-empty-hint").hidden = favorites.length > 0;
+    favorites.forEach((f) => {
+      const row = document.createElement("div");
+      row.className = "recipe-row";
+      row.innerHTML =
+        '<div class="recipe-row-main">' +
+        '<span class="recipe-row-name"></span>' +
+        '<span class="recipe-row-meta"></span>' +
+        "</div>" +
+        '<div class="recipe-row-actions">' +
+        '<button class="recipe-add-btn">+ log</button>' +
+        '<button class="recipe-del-btn" aria-label="Verwijderen">✕</button>' +
+        "</div>";
+      row.querySelector(".recipe-row-name").textContent = f.name;
+      row.querySelector(".recipe-row-meta").textContent = recipeMetaText(f);
+      row.querySelector(".recipe-add-btn").addEventListener("click", () => {
+        log.push({ id: uid(), dateISO: todayISO, meal: guessMealForNow(), name: f.name, kcal: f.kcal });
+        save(KEYS.log, log);
+        toast(f.name + " gelogd voor vandaag");
+      });
+      row.querySelector(".recipe-del-btn").addEventListener("click", () => {
+        favorites = favorites.filter((x) => x.id !== f.id);
+        save(KEYS.favorites, favorites);
+        renderRecipes();
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  // ---------- RENDER: settings ----------
+  function renderSettings() {
+    document.getElementById("input-manual-goal").value = settings.manualGoal || "";
+    const p = settings.profile;
+    document.getElementById("input-age").value = p.age || "";
+    document.getElementById("input-height").value = p.heightCm || "";
+    document.getElementById("input-weight-profile").value = p.weightKg || "";
+    document.getElementById("input-activity").value = p.activity || 1.55;
+
+    document.querySelectorAll("#sex-segmented .segmented-opt").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.sex === p.sex);
+    });
+    document.querySelectorAll("#goal-mode-segmented .segmented-opt").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.mode === settings.goalMode);
+    });
+    document.getElementById("goal-manual-block").hidden = settings.goalMode !== "manual";
+    document.getElementById("goal-calc-block").hidden = settings.goalMode !== "calculated";
+    document.getElementById("calc-goal-result").textContent = computeTDEE(p);
+  }
+
+  document.querySelectorAll("#goal-mode-segmented .segmented-opt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      settings.goalMode = btn.dataset.mode;
+      save(KEYS.settings, settings);
+      renderSettings();
+    });
+  });
+  document.querySelectorAll("#sex-segmented .segmented-opt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      settings.profile.sex = btn.dataset.sex;
+      save(KEYS.settings, settings);
+      renderSettings();
+    });
+  });
+  document.getElementById("input-manual-goal").addEventListener("input", (e) => {
+    settings.manualGoal = Number(e.target.value) || 0;
+    save(KEYS.settings, settings);
+  });
+  ["input-age", "input-height", "input-weight-profile", "input-activity"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", (e) => {
+      const map = { "input-age": "age", "input-height": "heightCm", "input-weight-profile": "weightKg", "input-activity": "activity" };
+      settings.profile[map[id]] = Number(e.target.value) || 0;
+      save(KEYS.settings, settings);
+      document.getElementById("calc-goal-result").textContent = computeTDEE(settings.profile);
+    });
+  });
+
+  // export / import / reset
+  document.getElementById("btn-export").addEventListener("click", () => {
+    const backup = { favorites, log, weight, hydration, weekplan, settings, exportedAt: new Date().toISOString() };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "eetwijzer-backup-" + todayISO + ".json";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+  document.getElementById("btn-import").addEventListener("click", () => {
+    document.getElementById("file-import").click();
+  });
+  document.getElementById("file-import").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        favorites = data.favorites || [];
+        log = data.log || [];
+        weight = data.weight || [];
+        hydration = data.hydration || {};
+        weekplan = data.weekplan || {};
+        settings = data.settings || settings;
+        save(KEYS.favorites, favorites);
+        save(KEYS.log, log);
+        save(KEYS.weight, weight);
+        save(KEYS.hydration, hydration);
+        save(KEYS.weekplan, weekplan);
+        save(KEYS.settings, settings);
+        toast("Back-up teruggezet");
+        switchView(currentView);
+      } catch (err) {
+        toast("Kon dit bestand niet lezen");
+      }
+    };
+    reader.readAsText(file);
+  });
+  document.getElementById("btn-reset").addEventListener("click", () => {
+    if (!confirm("Alles wissen? Dit kan niet ongedaan gemaakt worden.")) return;
+    favorites = [];
+    log = [];
+    weight = [];
+    hydration = {};
+    weekplan = {};
+    settings = { goalMode: "manual", manualGoal: 2000, profile: { sex: "vrouw", age: 30, heightCm: 170, weightKg: 70, activity: 1.55 } };
+    save(KEYS.favorites, favorites);
+    save(KEYS.log, log);
+    save(KEYS.weight, weight);
+    save(KEYS.hydration, hydration);
+    save(KEYS.weekplan, weekplan);
+    save(KEYS.settings, settings);
+    toast("Alles gewist");
+    switchView(currentView);
+  });
+
+  // ---------- sheets ----------
+  const backdrop = document.getElementById("sheet-backdrop");
+  function openSheet(id) {
+    document.querySelectorAll(".sheet").forEach((s) => (s.hidden = s.id !== id));
+    backdrop.hidden = false;
+  }
+  function closeSheets() {
+    backdrop.hidden = true;
+  }
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) closeSheets();
+  });
+
+  // FAB: context-sensitive
+  document.getElementById("fab-add").addEventListener("click", () => {
+    if (currentView === "dashboard") openSheet("sheet-add-weight");
+    else if (currentView === "recipes") openSheet("sheet-add-recipe");
+    else if (currentView === "week") return; // planning uses per-slot taps + autofill instead
+    else {
+      openSheet("sheet-add-entry");
+      syncAddEntryExtras();
+    }
+  });
+  document.getElementById("btn-add-weight").addEventListener("click", () => openSheet("sheet-add-weight"));
+  document.getElementById("btn-add-recipe").addEventListener("click", () => openSheet("sheet-add-recipe"));
+
+  // --- add entry sheet ---
+  let selectedMeal = guessMealForNow();
+
+  // quick-pick chips (fruit/snack) — tapping one logs it immediately, same
+  // one-tap pattern as the favorites chips on Vandaag. Rebuilt from
+  // MEAL_QUICK_PICKS whenever the active segment changes; hidden entirely
+  // for ontbijt/lunch/diner, which get the "+ Kies recept" trigger instead
+  // (see syncAddEntryExtras below).
+  function renderQuickPick(meal) {
+    const presets = MEAL_QUICK_PICKS[meal];
+    const block = document.getElementById("quick-pick-block");
+    const row = document.getElementById("quick-pick-row");
+    row.innerHTML = "";
+    if (!presets) {
+      block.hidden = true;
+      return;
+    }
+    block.hidden = false;
+    presets.forEach((f) => {
+      const chip = document.createElement("button");
+      chip.className = "chip";
+      chip.innerHTML = f.name + " <b>" + f.kcal + " kcal</b>";
+      chip.addEventListener("click", () => {
+        log.push({ id: uid(), dateISO: todayISO, meal, name: f.name, kcal: f.kcal });
+        save(KEYS.log, log);
+        document.getElementById("entry-name").value = "";
+        document.getElementById("entry-kcal").value = "";
+        closeSheets();
+        switchView("today");
+        toast(f.name + " toegevoegd");
+      });
+      row.appendChild(chip);
+    });
+  }
+
+  // "+ Kies recept" trigger — shown instead of the quick-pick chips for
+  // ontbijt/lunch/diner, opens the same recipe picker sheet Planning uses
+  // (sheet-pick-recipe), in "log" mode so picking a recipe logs it straight
+  // to today's log rather than filling a plan slot.
+  function syncAddEntryExtras() {
+    const activeBtn = document.querySelector("#meal-segmented .segmented-opt.is-active");
+    const meal = activeBtn ? activeBtn.dataset.meal : null;
+    renderQuickPick(meal);
+    document.getElementById("recipe-pick-trigger-block").hidden = !PLAN_MEAL_ORDER.includes(meal);
+  }
+  document.getElementById("btn-pick-recipe-for-entry").addEventListener("click", () => {
+    const activeBtn = document.querySelector("#meal-segmented .segmented-opt.is-active");
+    const meal = activeBtn ? activeBtn.dataset.meal : selectedMeal;
+    openPicker(todayISO, meal, "log");
+  });
+
+  document.querySelectorAll("#meal-segmented .segmented-opt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedMeal = btn.dataset.meal;
+      document.querySelectorAll("#meal-segmented .segmented-opt").forEach((b) => b.classList.toggle("is-active", b === btn));
+      syncAddEntryExtras();
+    });
+  });
+
+  document.getElementById("btn-cancel-entry").addEventListener("click", closeSheets);
+  document.getElementById("btn-save-entry").addEventListener("click", () => {
+    const name = document.getElementById("entry-name").value.trim();
+    const kcal = Number(document.getElementById("entry-kcal").value);
+    if (!name || !kcal) {
+      toast("Vul een naam en calorieën in");
+      return;
+    }
+    log.push({ id: uid(), dateISO: todayISO, meal: selectedMeal, name, kcal });
+    save(KEYS.log, log);
+    syncLogToPlanSlot(selectedMeal, { name, kcal });
+    document.getElementById("entry-name").value = "";
+    document.getElementById("entry-kcal").value = "";
+    closeSheets();
+    switchView("today");
+    toast(name + " toegevoegd");
+  });
+
+  // --- add weight sheet ---
+  document.getElementById("btn-cancel-weight").addEventListener("click", closeSheets);
+  document.getElementById("btn-save-weight").addEventListener("click", () => {
+    const kg = Number(document.getElementById("weight-value").value);
+    if (!kg) {
+      toast("Vul een gewicht in");
+      return;
+    }
+    weight = weight.filter((w) => w.dateISO !== todayISO);
+    weight.push({ id: uid(), dateISO: todayISO, kg });
+    save(KEYS.weight, weight);
+    document.getElementById("weight-value").value = "";
+    closeSheets();
+    switchView("dashboard");
+    toast("Gewicht opgeslagen");
+  });
+
+  // --- add recipe sheet ---
+  document.querySelectorAll("#recipe-mode-segmented .segmented-opt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#recipe-mode-segmented .segmented-opt").forEach((b) => b.classList.toggle("is-active", b === btn));
+      document.getElementById("recipe-url-block").hidden = btn.dataset.rmode !== "url";
+    });
+  });
+
+  // Deriving a readable name from a recipe URL, used instead of trying to
+  // fetch the page: most recipe sites (Allerhande included) block automated
+  // fetching, so rather than fight that, we just read the last part of the
+  // URL itself — e.g. ".../recept/R-R1302886/aardappel-preischotel-met-pancettacrunch"
+  // becomes "Aardappel-preischotel-met-pancettacrunch". No network request,
+  // works instantly and offline, every time.
+  function nameFromUrl(url) {
+    try {
+      const u = new URL(url);
+      const parts = u.pathname.split("/").filter(Boolean);
+      let slug = parts[parts.length - 1] || "";
+      slug = decodeURIComponent(slug).replace(/[-_]+/g, " ").trim();
+      if (!slug) return "";
+      return slug.charAt(0).toUpperCase() + slug.slice(1);
+    } catch (e) {
+      return "";
+    }
+  }
+
+  document.getElementById("recipe-url").addEventListener("input", (e) => {
+    const name = nameFromUrl(e.target.value.trim());
+    if (name) {
+      document.getElementById("recipe-name").value = name;
+      document.getElementById("recipe-moment").value = guessMoment(name);
+      document.getElementById("recipe-basis").value = guessBasis(name);
+      document.getElementById("recipe-keuken").value = guessKeuken(name);
+    }
+  });
+
+  document.getElementById("recipe-name").addEventListener("blur", (e) => {
+    const name = e.target.value.trim();
+    if (!name) return;
+    document.getElementById("recipe-moment").value = guessMoment(name);
+    document.getElementById("recipe-basis").value = guessBasis(name);
+    document.getElementById("recipe-keuken").value = guessKeuken(name);
+  });
+
+  document.getElementById("btn-cancel-recipe").addEventListener("click", closeSheets);
+  document.getElementById("btn-save-recipe").addEventListener("click", () => {
+    const name = document.getElementById("recipe-name").value.trim();
+    const kcal = Number(document.getElementById("recipe-kcal").value);
+    const moment = document.getElementById("recipe-moment").value;
+    const basis = document.getElementById("recipe-basis").value;
+    const keuken = document.getElementById("recipe-keuken").value;
+    if (!name || !kcal) {
+      toast("Vul in elk geval een naam en calorieën in");
+      return;
+    }
+    favorites.push({ id: uid(), name, kcal, moment, basis, keuken, source: "manual" });
+    save(KEYS.favorites, favorites);
+    ["recipe-name", "recipe-kcal", "recipe-url"].forEach((id) => (document.getElementById(id).value = ""));
+    document.getElementById("recipe-moment").value = "diner";
+    document.getElementById("recipe-basis").value = "anders";
+    document.getElementById("recipe-keuken").value = "Overig";
+    closeSheets();
+    switchView("recipes");
+    toast(name + " toegevoegd aan favorieten");
+  });
+
+  // ---------- service worker ----------
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    });
+  }
+
+  // ---------- init ----------
+  syncPlanToLogForToday();
+  renderToday();
+})();

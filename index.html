@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>Eetwijzer</title>
+
+<!-- PWA / iPad home screen setup -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4C7A52">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Eetwijzer">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ===================== VANDAAG ===================== -->
+  <section class="view" id="view-today" data-view="today">
+    <header class="view-header">
+      <div>
+        <p class="eyebrowless-title">Vandaag</p>
+        <h1 id="today-date">—</h1>
+      </div>
+      <button class="icon-btn" id="btn-open-settings" aria-label="Instellingen">⚙︎</button>
+    </header>
+
+    <div class="ring-row">
+      <div class="water-group">
+        <div class="mini-adjust">
+          <button class="mini-btn" id="btn-water-minus" aria-label="Glas water verwijderen">−</button>
+          <button class="mini-btn" id="btn-water-plus" aria-label="Glas water toevoegen">+</button>
+        </div>
+        <div class="mini-circle mini-water" aria-label="Water vandaag">
+          <svg viewBox="0 0 112 112" class="mini-icon-svg" aria-hidden="true">
+            <path class="mini-icon-shape-water" d="M33,27 L79,27 L71,90 Q56,97 41,90 Z"></path>
+            <line class="mini-icon-accent-water" x1="36" y1="34" x2="76" y2="34"></line>
+          </svg>
+          <svg viewBox="0 0 112 112" class="mini-ring-svg">
+            <circle class="mini-ring-track" cx="56" cy="56" r="47"></circle>
+            <circle class="mini-ring-progress mini-ring-progress-water" cx="56" cy="56" r="47" id="water-ring-progress"></circle>
+          </svg>
+          <div class="mini-circle-face">
+            <span class="mini-number" id="water-count">0</span>
+            <span class="mini-sub" id="water-liters">0,0 L</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ring-wrap" id="today-ring-wrap">
+        <svg viewBox="0 0 220 220" class="ring-svg" id="today-ring-svg">
+          <circle class="ring-track" cx="110" cy="110" r="92"></circle>
+          <circle class="ring-progress" cx="110" cy="110" r="92" id="today-ring-progress"></circle>
+        </svg>
+        <div class="ring-center">
+          <span class="ring-number" id="today-ring-number">0</span>
+          <span class="ring-unit">kcal gegeten</span>
+          <span class="ring-sub" id="today-ring-sub">— nog over</span>
+        </div>
+      </div>
+
+      <div class="mini-circle mini-fruit" aria-label="Fruit vandaag">
+        <svg viewBox="0 0 112 112" class="mini-icon-svg" aria-hidden="true">
+          <path class="mini-icon-shape-fruit"
+            d="M56,48
+               C52,40 46,38 38,42
+               C24,48 18,62 20,78
+               C22,96 38,106 56,102
+               C74,106 90,96 92,78
+               C94,62 88,48 74,42
+               C66,38 60,40 56,48 Z"></path>
+          <path class="mini-icon-accent-fruit" d="M56,46 C50,40 46,30 54,23"></path>
+          <path class="mini-icon-shape-fruit" d="M61,39 Q78,33 86,17 Q69,23 61,39 Z"></path>
+        </svg>
+        <svg viewBox="0 0 112 112" class="mini-ring-svg">
+          <circle class="mini-ring-track" cx="56" cy="56" r="47"></circle>
+          <circle class="mini-ring-progress mini-ring-progress-fruit" cx="56" cy="56" r="47" id="fruit-ring-progress"></circle>
+        </svg>
+        <div class="mini-circle-face mini-circle-face-fruit">
+          <span class="mini-number" id="fruit-count">0</span>
+          <span class="mini-sub">/ 2 fruit</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="log-list" id="log-list">
+      <!-- grouped meal entries injected here -->
+    </div>
+
+    <p class="empty-hint" id="today-empty-hint" hidden>Nog niets gelogd vandaag. Tik op + om je eerste moment toe te voegen.</p>
+  </section>
+
+  <!-- ===================== PLANNING (komende 7 dagen) ===================== -->
+  <section class="view" id="view-week" data-view="week" hidden>
+    <header class="view-header">
+      <div>
+        <p class="eyebrowless-title">Komende 7 dagen</p>
+        <h1 id="plan-range">Planning</h1>
+      </div>
+      <button class="icon-btn" id="btn-autofill-week" aria-label="Automatisch invullen">✦</button>
+    </header>
+
+    <p class="hint-text">Tik op een moment om een favoriet te kiezen. Voor vandaag wordt dit direct gelogd. Automatisch invullen houdt rekening met je streefdoel en laat ruimte voor fruit en een snack, en kiest het juiste soort recept per moment.</p>
+
+    <div class="plan-list" id="plan-list">
+      <!-- 7 day-cards injected here -->
+    </div>
+  </section>
+
+  <!-- ===================== DASHBOARD ===================== -->
+  <section class="view" id="view-dashboard" data-view="dashboard" hidden>
+    <header class="view-header">
+      <div>
+        <p class="eyebrowless-title">Dashboard</p>
+        <h1>Inzicht</h1>
+      </div>
+    </header>
+
+    <div class="dash-section">
+      <p class="eyebrowless-title">Calorieën vandaag</p>
+      <div class="ring-wrap ring-wrap-small">
+        <svg viewBox="0 0 220 220" class="ring-svg" id="ring-svg">
+          <circle class="ring-track" cx="110" cy="110" r="92"></circle>
+          <circle class="ring-progress" cx="110" cy="110" r="92" id="ring-progress"></circle>
+        </svg>
+        <div class="ring-center">
+          <span class="ring-number" id="ring-number">0</span>
+          <span class="ring-unit">kcal gegeten</span>
+          <span class="ring-sub" id="ring-sub">— nog over</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="dash-section">
+      <div class="dash-section-header">
+        <p class="eyebrowless-title">Deze week</p>
+        <h2 id="week-range">—</h2>
+      </div>
+
+      <div class="week-stats">
+        <div class="week-stat">
+          <span class="week-stat-num" id="week-total">0</span>
+          <span class="week-stat-label">kcal totaal</span>
+        </div>
+        <div class="week-stat">
+          <span class="week-stat-num" id="week-avg">0</span>
+          <span class="week-stat-label">kcal gemiddeld / dag</span>
+        </div>
+      </div>
+
+      <div class="bar-chart-wrap">
+        <div class="goal-line" id="week-goal-line"></div>
+        <div class="bar-chart" id="bar-chart">
+          <!-- bars injected -->
+        </div>
+      </div>
+    </div>
+
+    <div class="dash-section">
+      <div class="dash-section-header">
+        <p class="eyebrowless-title">Gewicht</p>
+        <h2 id="weight-latest">—</h2>
+        <button class="icon-btn" id="btn-add-weight" aria-label="Gewicht toevoegen">+</button>
+      </div>
+
+      <div class="chart-wrap">
+        <svg viewBox="0 0 320 160" class="line-svg" id="weight-svg"></svg>
+      </div>
+
+      <p class="empty-hint" id="weight-empty-hint" hidden>Nog geen gewicht gelogd. Tik op + om te beginnen.</p>
+
+      <div class="weight-list" id="weight-list"></div>
+    </div>
+  </section>
+
+  <!-- ===================== RECEPTEN ===================== -->
+  <section class="view" id="view-recipes" data-view="recipes" hidden>
+    <header class="view-header">
+      <div>
+        <p class="eyebrowless-title">Jouw lijst</p>
+        <h1>Recepten &amp; favorieten</h1>
+      </div>
+      <button class="icon-btn" id="btn-add-recipe" aria-label="Toevoegen">+</button>
+    </header>
+
+    <p class="hint-text">Voeg iets handmatig toe, of plak een link naar een recept — de naam wordt dan automatisch overgenomen.</p>
+
+    <div class="recipe-list" id="recipe-list"></div>
+
+    <p class="empty-hint" id="recipes-empty-hint" hidden>Nog geen favorieten. Dingen die je vaak eet, zet je hier één keer neer — daarna is loggen én plannen een tikje.</p>
+  </section>
+
+  <!-- ===================== INSTELLINGEN ===================== -->
+  <section class="view" id="view-settings" data-view="settings" hidden>
+    <header class="view-header">
+      <div>
+        <p class="eyebrowless-title">Instellingen</p>
+        <h1>Jouw streefwaarde</h1>
+      </div>
+      <button class="icon-btn" id="btn-close-settings" aria-label="Sluiten">✕</button>
+    </header>
+
+    <div class="settings-block">
+      <div class="segmented" id="goal-mode-segmented">
+        <button class="segmented-opt is-active" data-mode="manual">Zelf instellen</button>
+        <button class="segmented-opt" data-mode="calculated">Laten berekenen</button>
+      </div>
+
+      <div id="goal-manual-block" class="settings-sub">
+        <label class="field-label" for="input-manual-goal">Dagelijks streefdoel (kcal)</label>
+        <input type="number" id="input-manual-goal" inputmode="numeric" placeholder="bv. 2000">
+      </div>
+
+      <div id="goal-calc-block" class="settings-sub" hidden>
+        <label class="field-label" for="input-sex">Geslacht</label>
+        <div class="segmented" id="sex-segmented">
+          <button class="segmented-opt is-active" data-sex="vrouw">Vrouw</button>
+          <button class="segmented-opt" data-sex="man">Man</button>
+        </div>
+
+        <label class="field-label" for="input-age">Leeftijd</label>
+        <input type="number" id="input-age" inputmode="numeric" placeholder="jaren">
+
+        <label class="field-label" for="input-height">Lengte (cm)</label>
+        <input type="number" id="input-height" inputmode="numeric" placeholder="cm">
+
+        <label class="field-label" for="input-weight-profile">Gewicht (kg)</label>
+        <input type="number" id="input-weight-profile" inputmode="decimal" placeholder="kg">
+
+        <label class="field-label" for="input-activity">Beweegniveau</label>
+        <select id="input-activity">
+          <option value="1.2">Weinig beweging (zittend werk)</option>
+          <option value="1.375">Licht actief (paar keer per week)</option>
+          <option value="1.55" selected>Gemiddeld actief</option>
+          <option value="1.725">Erg actief</option>
+          <option value="1.9">Zeer zwaar actief</option>
+        </select>
+
+        <p class="calc-result">Berekend streefdoel: <strong id="calc-goal-result">—</strong> kcal / dag</p>
+      </div>
+    </div>
+
+    <div class="settings-block">
+      <p class="field-label">Jouw gegevens</p>
+      <p class="hint-text">Alles blijft lokaal op dit toestel. Maak af en toe een back-up om niets kwijt te raken bij een wissel van browser of toestel.</p>
+      <div class="button-row">
+        <button class="btn-secondary" id="btn-export">Back-up maken</button>
+        <button class="btn-secondary" id="btn-import">Back-up terugzetten</button>
+        <input type="file" id="file-import" accept="application/json" hidden>
+      </div>
+      <button class="btn-text-danger" id="btn-reset">Alles wissen</button>
+    </div>
+  </section>
+
+  <!-- ===================== TAB BAR ===================== -->
+  <nav class="tabbar">
+    <button class="tab is-active" data-view="today">
+      <span class="tab-icon">◎</span><span class="tab-label">Vandaag</span>
+    </button>
+    <button class="tab" data-view="week">
+      <span class="tab-icon">▤</span><span class="tab-label">Planning</span>
+    </button>
+    <button class="tab" data-view="dashboard">
+      <span class="tab-icon">◡</span><span class="tab-label">Dashboard</span>
+    </button>
+    <button class="tab" data-view="recipes">
+      <span class="tab-icon">✦</span><span class="tab-label">Recepten</span>
+    </button>
+  </nav>
+
+</div>
+
+<!-- ===================== SHEET: add log entry ===================== -->
+<div class="sheet-backdrop" id="sheet-backdrop" hidden>
+
+  <div class="sheet" id="sheet-add-entry" hidden>
+    <div class="sheet-handle"></div>
+    <h2>Iets gegeten</h2>
+    <div class="segmented" id="meal-segmented">
+      <button class="segmented-opt is-active" data-meal="ontbijt">Ontbijt</button>
+      <button class="segmented-opt" data-meal="lunch">Lunch</button>
+      <button class="segmented-opt" data-meal="diner">Diner</button>
+      <button class="segmented-opt" data-meal="snack">Snack</button>
+      <button class="segmented-opt" data-meal="fruit">Fruit</button>
+    </div>
+
+    <div id="quick-pick-block" hidden>
+      <div class="fruit-pick-row" id="quick-pick-row">
+        <!-- preset chips injected here -->
+      </div>
+    </div>
+
+    <div id="recipe-pick-trigger-block" hidden>
+      <button class="recipe-add-btn" id="btn-pick-recipe-for-entry">+ Kies recept</button>
+    </div>
+
+    <label class="field-label" for="entry-name">Wat</label>
+    <input type="text" id="entry-name" placeholder="bv. Appel, havermout...">
+
+    <label class="field-label" for="entry-kcal">Calorieën (kcal)</label>
+    <input type="number" id="entry-kcal" inputmode="numeric" placeholder="bv. 250">
+
+    <div class="sheet-actions">
+      <button class="btn-secondary" id="btn-cancel-entry">Annuleren</button>
+      <button class="btn-primary" id="btn-save-entry">Toevoegen</button>
+    </div>
+  </div>
+
+  <!-- ===================== SHEET: add/edit recipe ===================== -->
+  <div class="sheet" id="sheet-add-recipe" hidden>
+    <div class="sheet-handle"></div>
+    <h2>Toevoegen aan favorieten</h2>
+
+    <div class="segmented" id="recipe-mode-segmented">
+      <button class="segmented-opt is-active" data-rmode="manual">Handmatig</button>
+      <button class="segmented-opt" data-rmode="url">Via link</button>
+    </div>
+
+    <div id="recipe-url-block" hidden>
+      <label class="field-label" for="recipe-url">Link naar recept</label>
+      <input type="url" id="recipe-url" placeholder="https://...">
+      <p class="hint-text">De naam wordt automatisch overgenomen uit de link — pas 'm aan waar nodig.</p>
+    </div>
+
+    <label class="field-label" for="recipe-name">Naam</label>
+    <input type="text" id="recipe-name" placeholder="bv. Linzensoep">
+
+    <label class="field-label" for="recipe-kcal">Calorieën per portie (kcal)</label>
+    <input type="number" id="recipe-kcal" inputmode="numeric" placeholder="bv. 420">
+
+    <label class="field-label" for="recipe-moment">Moment</label>
+    <select id="recipe-moment">
+      <option value="ontbijt">Ontbijt</option>
+      <option value="lunch">Lunch</option>
+      <option value="diner" selected>Diner</option>
+    </select>
+
+    <label class="field-label" for="recipe-basis">Basis</label>
+    <select id="recipe-basis">
+      <option value="rijst">Rijst</option>
+      <option value="pasta">Pasta</option>
+      <option value="aardappelen">Aardappelen</option>
+      <option value="salade">Salade</option>
+      <option value="anders" selected>Anders</option>
+    </select>
+
+    <label class="field-label" for="recipe-keuken">Keuken</label>
+    <select id="recipe-keuken">
+      <option value="Nederlands">Nederlands</option>
+      <option value="Italiaans">Italiaans</option>
+      <option value="Aziatisch">Aziatisch</option>
+      <option value="Mexicaans">Mexicaans</option>
+      <option value="Mediterraans">Mediterraans</option>
+      <option value="Overig" selected>Overig</option>
+    </select>
+    <p class="hint-text">Moment, basis en keuken worden gegokt op basis van de naam — pas aan waar nodig. Hiermee kan automatisch invullen in Planning het juiste moment en meer afwisseling kiezen.</p>
+
+    <div class="sheet-actions">
+      <button class="btn-secondary" id="btn-cancel-recipe">Annuleren</button>
+      <button class="btn-primary" id="btn-save-recipe">Opslaan</button>
+    </div>
+  </div>
+
+  <!-- ===================== SHEET: add weight ===================== -->
+  <div class="sheet" id="sheet-add-weight" hidden>
+    <div class="sheet-handle"></div>
+    <h2>Gewicht loggen</h2>
+    <label class="field-label" for="weight-value">Gewicht (kg)</label>
+    <input type="number" id="weight-value" inputmode="decimal" placeholder="bv. 72.5">
+    <div class="sheet-actions">
+      <button class="btn-secondary" id="btn-cancel-weight">Annuleren</button>
+      <button class="btn-primary" id="btn-save-weight">Opslaan</button>
+    </div>
+  </div>
+
+  <!-- ===================== SHEET: pick recipe for a plan slot ===================== -->
+  <div class="sheet" id="sheet-pick-recipe" hidden>
+    <div class="sheet-handle"></div>
+    <h2 id="pick-recipe-title">Kies een recept</h2>
+    <div class="pick-recipe-list" id="pick-recipe-list">
+      <!-- favorite options injected here -->
+    </div>
+    <p class="empty-hint" id="pick-recipe-empty-hint" hidden>Nog geen favorieten. Voeg eerst recepten toe via het Recepten-tabblad.</p>
+    <div class="sheet-actions">
+      <button class="btn-secondary" id="btn-clear-pick">Moment leegmaken</button>
+      <button class="btn-secondary" id="btn-cancel-pick">Annuleren</button>
+    </div>
+  </div>
+
+</div>
+
+<button class="fab" id="fab-add" aria-label="Toevoegen">+</button>
+
+<script src="app.js"></script>
+</body>
+</html>
