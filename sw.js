@@ -8,7 +8,7 @@
 //
 // Bump CACHE_NAME whenever you want to force every installed copy to drop its
 // old cache (e.g. if something ever gets stuck again).
-const CACHE_NAME = "eetwijzer-v20";
+const CACHE_NAME = "eetwijzer-v28";
 const SHELL_FILES = [
   "./",
   "./index.html",

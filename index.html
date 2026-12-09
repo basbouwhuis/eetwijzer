@@ -59,8 +59,7 @@
         </svg>
         <div class="ring-center">
           <span class="ring-number" id="today-ring-number">0</span>
-          <span class="ring-unit">kcal gegeten</span>
-          <span class="ring-sub" id="today-ring-sub">— nog over</span>
+          <span class="ring-sub" id="today-ring-sub">— kcal over</span>
         </div>
       </div>
 
@@ -130,8 +129,7 @@
         </svg>
         <div class="ring-center">
           <span class="ring-number" id="ring-number">0</span>
-          <span class="ring-unit">kcal gegeten</span>
-          <span class="ring-sub" id="ring-sub">— nog over</span>
+          <span class="ring-sub" id="ring-sub">— kcal over</span>
         </div>
       </div>
     </div>
@@ -263,13 +261,38 @@
       <span class="tab-icon">◎</span><span class="tab-label">Vandaag</span>
     </button>
     <button class="tab" data-view="week">
-      <span class="tab-icon">▤</span><span class="tab-label">Planning</span>
+      <span class="tab-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3.5" y="5" width="17" height="15" rx="2.5"></rect>
+          <line x1="3.5" y1="9.5" x2="20.5" y2="9.5"></line>
+          <line x1="7.5" y1="3" x2="7.5" y2="6.5"></line>
+          <line x1="16.5" y1="3" x2="16.5" y2="6.5"></line>
+          <circle cx="8.6" cy="14.5" r="1.1" fill="currentColor" stroke="none"></circle>
+        </svg>
+      </span><span class="tab-label">Planning</span>
     </button>
     <button class="tab" data-view="dashboard">
-      <span class="tab-icon">◡</span><span class="tab-label">Dashboard</span>
+      <span class="tab-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="3.5" y1="20.5" x2="20.5" y2="20.5"></line>
+          <rect x="5.3" y="13.5" width="3" height="7" rx="0.8" fill="currentColor" stroke="none"></rect>
+          <rect x="10.5" y="9.5" width="3" height="11" rx="0.8" fill="currentColor" stroke="none"></rect>
+          <rect x="15.7" y="5.5" width="3" height="15" rx="0.8" fill="currentColor" stroke="none"></rect>
+        </svg>
+      </span><span class="tab-label">Dashboard</span>
     </button>
     <button class="tab" data-view="recipes">
-      <span class="tab-icon">✦</span><span class="tab-label">Recepten</span>
+      <span class="tab-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="6.3" y1="3" x2="6.3" y2="9"></line>
+          <line x1="8.5" y1="3" x2="8.5" y2="9"></line>
+          <line x1="10.7" y1="3" x2="10.7" y2="9"></line>
+          <line x1="6.3" y1="9" x2="10.7" y2="9"></line>
+          <line x1="8.5" y1="9" x2="8.5" y2="21"></line>
+          <polygon points="16.5,3 18.3,9.3 14.7,9.3" fill="currentColor" stroke="none"></polygon>
+          <line x1="16.5" y1="9.3" x2="16.5" y2="21"></line>
+        </svg>
+      </span><span class="tab-label">Recepten</span>
     </button>
   </nav>
 

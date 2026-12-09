@@ -263,9 +263,9 @@
     progressEl.classList.toggle("is-over", total > goal);
     numberEl.textContent = total;
     if (total > goal) {
-      subEl.textContent = (total - goal) + " kcal boven streefdoel";
+      subEl.textContent = (total - goal) + " kcal teveel";
     } else {
-      subEl.textContent = (goal - total) + " kcal nog over";
+      subEl.textContent = (goal - total) + " kcal over";
     }
   }
 
@@ -719,14 +719,17 @@
   });
 
   // ---------- autofill ----------
-  // Fills only empty slots. For each day we walk ontbijt → lunch → diner,
-  // keeping a running calorie total so the three planned meals together stay
-  // within the daily meal budget (goal minus room for fruit/snack). For each
-  // slot we first narrow to favorites tagged for that moment (falling back
-  // to all favorites if none are tagged yet — see [[project-eetwijzer]]
-  // guessMoment), then prefer ones that still fit the remaining budget, then
-  // pick whichever is least-used historically while nudging away from
-  // repeating yesterday's basis/keuken for that same moment.
+  // Fills only empty slots, one meal category at a time (ontbijt, then
+  // lunch, then diner) across all 7 days in order. Each slot is only ever
+  // filled with a favorite tagged for that exact moment — no falling back
+  // to other categories, so breakfast slots only ever get breakfast
+  // recipes, lunch only lunch, diner only diner. Within a category, each
+  // favorite is used at most once per week: once the pool of not-yet-used
+  // recipes for that moment runs dry, any remaining empty slots for that
+  // moment are left open rather than repeating one. While candidates
+  // remain, we prefer ones that still fit the day's remaining calorie
+  // budget, then pick whichever is least-used historically while nudging
+  // away from repeating the previous day's basis/keuken for that moment.
   function usageCounts() {
     const counts = {};
     favorites.forEach((f) => (counts[f.id] = 0));
@@ -747,32 +750,39 @@
     const budget = mealBudget();
     const recentBasis = {};
     const recentKeuken = {};
+    const dayTotals = {};
+    const usedThisWeek = {};
+    PLAN_MEAL_ORDER.forEach((meal) => (usedThisWeek[meal] = new Set()));
 
+    // account for slots already filled (manually or from a previous
+    // autofill run, or mirrored in from a Vandaag log entry), both for the
+    // budget/diversity trackers and so autofill never assigns a favorite
+    // that's already used somewhere this week for that same moment.
     days.forEach((dateISO) => {
       const day = getPlanDay(dateISO);
-      let dayTotal = 0;
-
-      // account for slots already filled (manually or from a previous
-      // autofill run, or mirrored in from a Vandaag log entry), both for
-      // the budget and the diversity trackers
+      dayTotals[dateISO] = 0;
       PLAN_MEAL_ORDER.forEach((meal) => {
         const existingId = day[meal];
         if (!existingId) return;
         const f = resolvePlanSlot(existingId);
         if (f) {
-          dayTotal += f.kcal;
+          dayTotals[dateISO] += f.kcal;
           recentBasis[meal] = f.basis;
           recentKeuken[meal] = f.keuken;
+          if (typeof existingId === "string") usedThisWeek[meal].add(existingId);
         }
       });
+    });
 
-      PLAN_MEAL_ORDER.forEach((meal) => {
+    PLAN_MEAL_ORDER.forEach((meal) => {
+      const pool = favorites.filter((f) => f.moment === meal && !usedThisWeek[meal].has(f.id));
+
+      days.forEach((dateISO) => {
+        const day = getPlanDay(dateISO);
         if (day[meal]) return; // already filled, leave it alone
+        if (pool.length === 0) return; // no more unique recipes for this moment — leave open
 
-        const momentMatches = favorites.filter((f) => f.moment === meal);
-        const pool = momentMatches.length > 0 ? momentMatches : favorites;
-
-        const remaining = budget - dayTotal;
+        const remaining = budget - dayTotals[dateISO];
         const fitting = pool.filter((f) => f.kcal <= remaining);
         const candidates = fitting.length > 0 ? fitting : pool;
 
@@ -791,9 +801,10 @@
         if (best) {
           setPlanSlot(dateISO, meal, best.id);
           counts[best.id] = (counts[best.id] || 0) + 1;
-          dayTotal += best.kcal;
+          dayTotals[dateISO] += best.kcal;
           recentBasis[meal] = best.basis;
           recentKeuken[meal] = best.keuken;
+          pool.splice(pool.indexOf(best), 1);
         }
       });
     });
@@ -818,16 +829,10 @@
         '<span class="recipe-row-meta"></span>' +
         "</div>" +
         '<div class="recipe-row-actions">' +
-        '<button class="recipe-add-btn">+ log</button>' +
         '<button class="recipe-del-btn" aria-label="Verwijderen">✕</button>' +
         "</div>";
       row.querySelector(".recipe-row-name").textContent = f.name;
       row.querySelector(".recipe-row-meta").textContent = recipeMetaText(f);
-      row.querySelector(".recipe-add-btn").addEventListener("click", () => {
-        log.push({ id: uid(), dateISO: todayISO, meal: guessMealForNow(), name: f.name, kcal: f.kcal });
-        save(KEYS.log, log);
-        toast(f.name + " gelogd voor vandaag");
-      });
       row.querySelector(".recipe-del-btn").addEventListener("click", () => {
         favorites = favorites.filter((x) => x.id !== f.id);
         save(KEYS.favorites, favorites);
