@@ -112,9 +112,10 @@
       .slice(0, limit);
   }
 
-  // Planning only plans the three main moments — snacks/fruit are handled
-  // ad-hoc on the day itself (see Vandaag), not scheduled in advance.
-  const PLAN_MEAL_ORDER = ["ontbijt", "lunch", "diner"];
+  // Planning plans four moments a day — ontbijt/lunch/diner plus tussendoor
+  // (snack). Fruit stays ad-hoc on the day itself (see Vandaag), not
+  // scheduled in advance, since it isn't a recipe-style favorite.
+  const PLAN_MEAL_ORDER = ["ontbijt", "lunch", "diner", "snack"];
 
   function favoriteById(id) {
     return favorites.find((f) => f.id === id);
@@ -483,7 +484,7 @@
   }
 
   function getPlanDay(dateISO) {
-    return Object.assign({ ontbijt: null, lunch: null, diner: null }, weekplan[dateISO] || {});
+    return Object.assign({ ontbijt: null, lunch: null, diner: null, snack: null }, weekplan[dateISO] || {});
   }
 
   // Just writes the slot, no side effects — used both by setPlanSlot below
@@ -563,13 +564,14 @@
     save(KEYS.planSyncDate, planSyncDate);
   }
 
-  // Daily budget for the three planned meals: streefdoel minus room for the
-  // two fruit pieces plus a little extra, so there's still space left for a
-  // self-added snack during the day.
+  // Daily budget for the four planned moments (ontbijt/lunch/diner/tussendoor):
+  // streefdoel minus room for the two ad-hoc fruit pieces. Tussendoor used to
+  // just get a flat buffer here since it wasn't plannable yet — now that it's
+  // a real planned slot with its own favorite's kcal, it's counted the same
+  // way as the other three, so no separate snack buffer is needed anymore.
   const FRUIT_KCAL_RESERVE = 200; // ~2 pieces of fruit, e.g. banaan + appel
   function mealBudget() {
-    const snackBuffer = 150;
-    return Math.max(0, currentGoal() - FRUIT_KCAL_RESERVE - snackBuffer);
+    return Math.max(0, currentGoal() - FRUIT_KCAL_RESERVE);
   }
 
   let pickTarget = null; // { dateISO, meal, mode: "plan" | "log" }
