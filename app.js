@@ -298,6 +298,19 @@
         row2.querySelector(".log-row-del").addEventListener("click", () => {
           log = log.filter((x) => x.id !== e.id);
           save(KEYS.log, log);
+          // Deleting today's entry also clears it from Planning if that's
+          // what's planned for this moment — but only when no other logged
+          // entry for this meal still has that same name, so a genuine
+          // duplicate elsewhere isn't wiped out along with it.
+          if (PLAN_MEAL_ORDER.includes(e.meal)) {
+            const planned = resolvePlanSlot(getPlanDay(todayISO)[e.meal]);
+            const stillLogged = log.some(
+              (x) => x.dateISO === todayISO && x.meal === e.meal && x.name === e.name
+            );
+            if (planned && planned.name === e.name && !stillLogged) {
+              setPlanSlotOnly(todayISO, e.meal, null);
+            }
+          }
           renderToday();
         });
         listEl.appendChild(row2);
@@ -509,11 +522,14 @@
   }
 
   function setPlanSlot(dateISO, meal, favoriteId) {
+    const previous = dateISO === todayISO ? resolvePlanSlot(getPlanDay(dateISO)[meal]) : null;
     setPlanSlotOnly(dateISO, meal, favoriteId);
 
-    // Planning for today logs it straight away — no separate "confirm" step.
-    // Only ever adds; never removes a log entry here, so a manual delete from
-    // the log list always wins and this won't silently re-add it.
+    // Planning for today stays in sync with Vandaag both ways: picking a
+    // favorite here logs it straight away (if not already logged), and
+    // clearing a slot that was logged removes that log entry too — but only
+    // if no other log entry for this meal still has that same name (so a
+    // manual duplicate elsewhere isn't silently deleted).
     if (dateISO === todayISO && favoriteId) {
       const f = favoriteById(favoriteId);
       if (f) {
@@ -525,6 +541,10 @@
           save(KEYS.log, log);
         }
       }
+    } else if (dateISO === todayISO && !favoriteId && previous) {
+      const before = log.length;
+      log = log.filter((e) => !(e.dateISO === todayISO && e.meal === meal && e.name === previous.name));
+      if (log.length !== before) save(KEYS.log, log);
     }
   }
 
@@ -1008,6 +1028,7 @@
       chip.addEventListener("click", () => {
         log.push({ id: uid(), dateISO: todayISO, meal, name: f.name, kcal: f.kcal });
         save(KEYS.log, log);
+        syncLogToPlanSlot(meal, { name: f.name, kcal: f.kcal });
         document.getElementById("entry-name").value = "";
         document.getElementById("entry-kcal").value = "";
         closeSheets();
