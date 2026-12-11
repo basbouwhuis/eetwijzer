@@ -393,6 +393,16 @@ input[type="text"], input[type="number"], input[type="url"], select, textarea{
   border: 1px solid var(--line); background: var(--bg); font-size: 16px;
 }
 textarea{ resize: vertical; }
+
+.field-with-clear{ position: relative; }
+.field-with-clear input{ padding-right: 40px; }
+.field-clear-btn{
+  position:absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 30px; height: 30px; border-radius: 50%; border:none; background:none;
+  color: var(--ink-muted); font-size: 15px;
+  display:flex; align-items:center; justify-content:center;
+}
+.field-clear-btn:active{ background: var(--bg-wash); }
 .calc-result{ margin-top: 14px; font-size: 14.5px; color: var(--ink-muted); }
 .calc-result strong{ color: var(--moss-deep); font-family: var(--font-display); font-size: 17px; }
 

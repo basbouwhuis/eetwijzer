@@ -86,7 +86,7 @@
   }
 
   const MEAL_ORDER = ["ontbijt", "lunch", "diner", "snack", "fruit"];
-  const MEAL_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner", snack: "Snack", fruit: "Fruit" };
+  const MEAL_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner", snack: "Tussendoor", fruit: "Fruit" };
 
   // Quick-pick chips shown in the add-entry sheet, per meal segment — tapping
   // one logs it instantly. Instead of a fixed curated list, these are built
@@ -963,7 +963,10 @@
     }
   });
   document.getElementById("btn-add-weight").addEventListener("click", () => openSheet("sheet-add-weight"));
-  document.getElementById("btn-add-recipe").addEventListener("click", () => openSheet("sheet-add-recipe"));
+  document.getElementById("btn-add-recipe").addEventListener("click", () => {
+    openSheet("sheet-add-recipe");
+    syncRecipeNameClear();
+  });
 
   // --- add entry sheet ---
   let selectedMeal = guessMealForNow();
@@ -1062,11 +1065,19 @@
   });
 
   // --- add recipe sheet ---
-  document.querySelectorAll("#recipe-mode-segmented .segmented-opt").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#recipe-mode-segmented .segmented-opt").forEach((b) => b.classList.toggle("is-active", b === btn));
-      document.getElementById("recipe-url-block").hidden = btn.dataset.rmode !== "url";
-    });
+  // "x" button inside the Naam field — mainly there so an autofilled name
+  // (from a pasted link) can be wiped in one tap instead of select-all +
+  // delete, to type a different name from scratch.
+  const recipeNameInput = document.getElementById("recipe-name");
+  const btnClearRecipeName = document.getElementById("btn-clear-recipe-name");
+  function syncRecipeNameClear() {
+    btnClearRecipeName.hidden = !recipeNameInput.value;
+  }
+  recipeNameInput.addEventListener("input", syncRecipeNameClear);
+  btnClearRecipeName.addEventListener("click", () => {
+    recipeNameInput.value = "";
+    syncRecipeNameClear();
+    recipeNameInput.focus();
   });
 
   // Deriving a readable name from a recipe URL, used instead of trying to
@@ -1095,6 +1106,7 @@
       document.getElementById("recipe-moment").value = guessMoment(name);
       document.getElementById("recipe-basis").value = guessBasis(name);
       document.getElementById("recipe-keuken").value = guessKeuken(name);
+      syncRecipeNameClear();
     }
   });
 
@@ -1117,9 +1129,11 @@
       toast("Vul in elk geval een naam en calorieën in");
       return;
     }
-    favorites.push({ id: uid(), name, kcal, moment, basis, keuken, source: "manual" });
+    const source = document.getElementById("recipe-url").value.trim() ? "url" : "manual";
+    favorites.push({ id: uid(), name, kcal, moment, basis, keuken, source });
     save(KEYS.favorites, favorites);
     ["recipe-name", "recipe-kcal", "recipe-url"].forEach((id) => (document.getElementById(id).value = ""));
+    syncRecipeNameClear();
     document.getElementById("recipe-moment").value = "diner";
     document.getElementById("recipe-basis").value = "anders";
     document.getElementById("recipe-keuken").value = "Overig";
