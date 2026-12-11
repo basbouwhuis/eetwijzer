@@ -412,6 +412,7 @@ textarea{ resize: vertical; }
   font-size: 13.5px; color: var(--ink-muted);
 }
 .segmented-opt.is-active{ background:#fff; color: var(--moss-deep); font-weight:600; box-shadow: 0 1px 3px rgba(34,51,36,.12); }
+#recipes-moment-segmented{ margin-bottom: 14px; }
 
 .button-row{ display:flex; gap: 10px; margin-top: 4px; }
 .btn-secondary{

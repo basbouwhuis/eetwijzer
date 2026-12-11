@@ -145,7 +145,7 @@
     return "Overig";
   }
 
-  const MOMENT_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner" };
+  const MOMENT_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner", snack: "Tussendoor", fruit: "Fruit" };
 
   function guessMoment(name) {
     const n = name.toLowerCase();
@@ -807,11 +807,24 @@
   document.getElementById("btn-autofill-week").addEventListener("click", autofillWeek);
 
   // ---------- RENDER: recipes ----------
+  // Favorites are shown one moment at a time via the bubble selector above
+  // the list (same control/pattern as the meal picker in "Iets gegeten"),
+  // instead of one long list mixing ontbijt/lunch/diner/tussendoor/fruit.
+  let recipesFilterMoment = "ontbijt";
+  document.querySelectorAll("#recipes-moment-segmented .segmented-opt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      recipesFilterMoment = btn.dataset.moment;
+      document.querySelectorAll("#recipes-moment-segmented .segmented-opt").forEach((b) => b.classList.toggle("is-active", b === btn));
+      renderRecipes();
+    });
+  });
+
   function renderRecipes() {
     const listEl = document.getElementById("recipe-list");
     listEl.innerHTML = "";
-    document.getElementById("recipes-empty-hint").hidden = favorites.length > 0;
-    favorites.forEach((f) => {
+    const shown = favorites.filter((f) => f.moment === recipesFilterMoment);
+    document.getElementById("recipes-empty-hint").hidden = shown.length > 0;
+    shown.forEach((f) => {
       const row = document.createElement("div");
       row.className = "recipe-row";
       row.innerHTML =

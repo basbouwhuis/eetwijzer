@@ -188,9 +188,17 @@
 
     <p class="hint-text">Voeg iets handmatig toe, of plak een link naar een recept — de naam wordt dan automatisch overgenomen.</p>
 
+    <div class="segmented" id="recipes-moment-segmented">
+      <button class="segmented-opt is-active" data-moment="ontbijt">Ontbijt</button>
+      <button class="segmented-opt" data-moment="lunch">Lunch</button>
+      <button class="segmented-opt" data-moment="diner">Diner</button>
+      <button class="segmented-opt" data-moment="snack">Tussendoor</button>
+      <button class="segmented-opt" data-moment="fruit">Fruit</button>
+    </div>
+
     <div class="recipe-list" id="recipe-list"></div>
 
-    <p class="empty-hint" id="recipes-empty-hint" hidden>Nog geen favorieten. Dingen die je vaak eet, zet je hier één keer neer — daarna is loggen én plannen piece of cake.</p>
+    <p class="empty-hint" id="recipes-empty-hint" hidden>Nog geen favorieten in deze categorie. Dingen die je vaak eet, zet je hier één keer neer — daarna is loggen én plannen piece of cake.</p>
   </section>
 
   <!-- ===================== INSTELLINGEN ===================== -->
@@ -353,6 +361,8 @@
       <option value="ontbijt">Ontbijt</option>
       <option value="lunch">Lunch</option>
       <option value="diner" selected>Diner</option>
+      <option value="snack">Tussendoor</option>
+      <option value="fruit">Fruit</option>
     </select>
 
     <label class="field-label" for="recipe-basis">Basis</label>
