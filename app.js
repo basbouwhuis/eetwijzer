@@ -88,38 +88,29 @@
   const MEAL_ORDER = ["ontbijt", "lunch", "diner", "snack", "fruit"];
   const MEAL_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner", snack: "Snack", fruit: "Fruit" };
 
-  // Quick-pick fruit presets shown in the add-entry sheet when "Fruit" is
-  // selected — tapping one logs it instantly (kcal are per usual portion,
-  // provided by Bas; weighed items note the gram amount in the name itself).
-  const FRUIT_PRESETS = [
-    { name: "Appel", kcal: 81 },
-    { name: "Banaan", kcal: 124 },
-    { name: "Peer", kcal: 82 },
-    { name: "Mandarijn", kcal: 25 },
-    { name: "Sinaasappel", kcal: 61 },
-    { name: "Druiven (100 g)", kcal: 75 },
-    { name: "Aardbeien (100 g)", kcal: 29 },
-    { name: "Kiwi", kcal: 51 },
-    { name: "Ananas (100 g)", kcal: 57 },
-  ];
-
-  // Same idea for "Snack" — from Bas's top-10 gezonde tussendoortjes list,
-  // skipping Hüttenkäse and Edamame (sojaboontjes) per his request. Snack
-  // names run much longer than fruit names (gram weights, compound words
-  // like "hüttenkäse"), so on the narrowest current iPhone (SE, 375pt) even
-  // the two *shortest* remaining chips don't fit side by side — each chip
-  // ends up on its own row. "Max 5 rows" therefore means 5 items here;
-  // Bas swapped Gekookt ei out for Magere kwark.
-  const SNACK_PRESETS = [
-    { name: "Komkommer (150 g)", kcal: 18 },
-    { name: "Snoeptomaatjes (150 g)", kcal: 27 },
-    { name: "Rijstwafel naturel", kcal: 30 },
-    { name: "Worteltjes (100 g)", kcal: 41 },
-    { name: "Magere kwark (150 g)", kcal: 85 },
-  ];
-
-  // Which meal segments in the add-entry sheet get a quick-pick chip row.
-  const MEAL_QUICK_PICKS = { fruit: FRUIT_PRESETS, snack: SNACK_PRESETS };
+  // Quick-pick chips shown in the add-entry sheet, per meal segment — tapping
+  // one logs it instantly. Instead of a fixed curated list, these are built
+  // from the person's own logging history: for the selected meal, every
+  // distinct entry name logged so far is counted, and the most-logged names
+  // surface first (ties broken alphabetically). Each chip keeps the kcal
+  // value from the most recent time that name was logged, so the number
+  // stays current if a portion size changes over time. With no history yet
+  // for a meal, the row has nothing to show and stays hidden — it fills in
+  // naturally as entries get logged.
+  const QUICK_PICK_LIMIT = 5;
+  function topLoggedEntries(meal, limit) {
+    const counts = new Map();
+    log.forEach((e) => {
+      if (e.meal !== meal) return;
+      const entry = counts.get(e.name) || { count: 0, kcal: e.kcal };
+      entry.count += 1;
+      entry.kcal = e.kcal; // log is append-only, so the last match seen here is the most recent
+      counts.set(e.name, entry);
+    });
+    return Array.from(counts, ([name, v]) => ({ name, kcal: v.kcal, count: v.count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, limit);
+  }
 
   // Planning only plans the three main moments — snacks/fruit are handled
   // ad-hoc on the day itself (see Vandaag), not scheduled in advance.
@@ -296,11 +287,11 @@
         const row2 = document.createElement("div");
         row2.className = "log-row";
         row2.innerHTML =
-          '<span class="log-row-name"></span>' +
-          '<span style="display:flex;align-items:center;">' +
-          '<span class="log-row-kcal"></span>' +
+          '<span style="display:flex;align-items:center;min-width:0;">' +
           '<button class="log-row-del" aria-label="Verwijderen">✕</button>' +
-          "</span>";
+          '<span class="log-row-name"></span>' +
+          "</span>" +
+          '<span class="log-row-kcal"></span>';
         row2.querySelector(".log-row-name").textContent = e.name;
         row2.querySelector(".log-row-kcal").textContent = e.kcal + " kcal";
         row2.querySelector(".log-row-del").addEventListener("click", () => {
@@ -977,17 +968,17 @@
   // --- add entry sheet ---
   let selectedMeal = guessMealForNow();
 
-  // quick-pick chips (fruit/snack) — tapping one logs it immediately, same
-  // one-tap pattern as the favorites chips on Vandaag. Rebuilt from
-  // MEAL_QUICK_PICKS whenever the active segment changes; hidden entirely
-  // for ontbijt/lunch/diner, which get the "+ Kies recept" trigger instead
-  // (see syncAddEntryExtras below).
+  // quick-pick chips — tapping one logs it immediately, same one-tap pattern
+  // as the favorites chips on Vandaag. Rebuilt from logging history whenever
+  // the active segment changes; shown for every meal (ontbijt/lunch/diner
+  // included), alongside the "+ Kies recept" trigger for those three (see
+  // syncAddEntryExtras below).
   function renderQuickPick(meal) {
-    const presets = MEAL_QUICK_PICKS[meal];
+    const presets = topLoggedEntries(meal, QUICK_PICK_LIMIT);
     const block = document.getElementById("quick-pick-block");
     const row = document.getElementById("quick-pick-row");
     row.innerHTML = "";
-    if (!presets) {
+    if (!presets.length) {
       block.hidden = true;
       return;
     }
@@ -1009,10 +1000,12 @@
     });
   }
 
-  // "+ Kies recept" trigger — shown instead of the quick-pick chips for
-  // ontbijt/lunch/diner, opens the same recipe picker sheet Planning uses
-  // (sheet-pick-recipe), in "log" mode so picking a recipe logs it straight
-  // to today's log rather than filling a plan slot.
+  // "+ Kies recept" trigger — shown in addition to the quick-pick chips for
+  // ontbijt/lunch/diner (below them), opens the same recipe picker sheet
+  // Planning uses (sheet-pick-recipe), in "log" mode so picking a recipe logs
+  // it straight to today's log rather than filling a plan slot. This is how
+  // anything outside the top-5 history chips — or a meal with no history
+  // yet — still gets logged.
   function syncAddEntryExtras() {
     const activeBtn = document.querySelector("#meal-segmented .segmented-opt.is-active");
     const meal = activeBtn ? activeBtn.dataset.meal : null;
