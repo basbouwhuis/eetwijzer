@@ -86,7 +86,7 @@
   }
 
   const MEAL_ORDER = ["ontbijt", "lunch", "diner", "snack", "fruit"];
-  const MEAL_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner", snack: "Snack", fruit: "Fruit" };
+  const MEAL_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner", snack: "Tussendoor", fruit: "Fruit" };
 
   // Quick-pick chips shown in the add-entry sheet, per meal segment — tapping
   // one logs it instantly. Instead of a fixed curated list, these are built
@@ -112,9 +112,10 @@
       .slice(0, limit);
   }
 
-  // Planning only plans the three main moments — snacks/fruit are handled
-  // ad-hoc on the day itself (see Vandaag), not scheduled in advance.
-  const PLAN_MEAL_ORDER = ["ontbijt", "lunch", "diner"];
+  // Planning plans four moments a day — ontbijt/lunch/diner plus tussendoor
+  // (snack). Fruit stays ad-hoc on the day itself (see Vandaag), not
+  // scheduled in advance, since it isn't a recipe-style favorite.
+  const PLAN_MEAL_ORDER = ["ontbijt", "lunch", "diner", "snack"];
 
   function favoriteById(id) {
     return favorites.find((f) => f.id === id);
@@ -145,7 +146,7 @@
     return "Overig";
   }
 
-  const MOMENT_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner" };
+  const MOMENT_LABELS = { ontbijt: "Ontbijt", lunch: "Lunch", diner: "Diner", snack: "Tussendoor", fruit: "Fruit" };
 
   function guessMoment(name) {
     const n = name.toLowerCase();
@@ -297,6 +298,19 @@
         row2.querySelector(".log-row-del").addEventListener("click", () => {
           log = log.filter((x) => x.id !== e.id);
           save(KEYS.log, log);
+          // Deleting today's entry also clears it from Planning if that's
+          // what's planned for this moment — but only when no other logged
+          // entry for this meal still has that same name, so a genuine
+          // duplicate elsewhere isn't wiped out along with it.
+          if (PLAN_MEAL_ORDER.includes(e.meal)) {
+            const planned = resolvePlanSlot(getPlanDay(todayISO)[e.meal]);
+            const stillLogged = log.some(
+              (x) => x.dateISO === todayISO && x.meal === e.meal && x.name === e.name
+            );
+            if (planned && planned.name === e.name && !stillLogged) {
+              setPlanSlotOnly(todayISO, e.meal, null);
+            }
+          }
           renderToday();
         });
         listEl.appendChild(row2);
@@ -483,7 +497,7 @@
   }
 
   function getPlanDay(dateISO) {
-    return Object.assign({ ontbijt: null, lunch: null, diner: null }, weekplan[dateISO] || {});
+    return Object.assign({ ontbijt: null, lunch: null, diner: null, snack: null }, weekplan[dateISO] || {});
   }
 
   // Just writes the slot, no side effects — used both by setPlanSlot below
@@ -508,11 +522,14 @@
   }
 
   function setPlanSlot(dateISO, meal, favoriteId) {
+    const previous = dateISO === todayISO ? resolvePlanSlot(getPlanDay(dateISO)[meal]) : null;
     setPlanSlotOnly(dateISO, meal, favoriteId);
 
-    // Planning for today logs it straight away — no separate "confirm" step.
-    // Only ever adds; never removes a log entry here, so a manual delete from
-    // the log list always wins and this won't silently re-add it.
+    // Planning for today stays in sync with Vandaag both ways: picking a
+    // favorite here logs it straight away (if not already logged), and
+    // clearing a slot that was logged removes that log entry too — but only
+    // if no other log entry for this meal still has that same name (so a
+    // manual duplicate elsewhere isn't silently deleted).
     if (dateISO === todayISO && favoriteId) {
       const f = favoriteById(favoriteId);
       if (f) {
@@ -524,6 +541,10 @@
           save(KEYS.log, log);
         }
       }
+    } else if (dateISO === todayISO && !favoriteId && previous) {
+      const before = log.length;
+      log = log.filter((e) => !(e.dateISO === todayISO && e.meal === meal && e.name === previous.name));
+      if (log.length !== before) save(KEYS.log, log);
     }
   }
 
@@ -563,13 +584,14 @@
     save(KEYS.planSyncDate, planSyncDate);
   }
 
-  // Daily budget for the three planned meals: streefdoel minus room for the
-  // two fruit pieces plus a little extra, so there's still space left for a
-  // self-added snack during the day.
+  // Daily budget for the four planned moments (ontbijt/lunch/diner/tussendoor):
+  // streefdoel minus room for the two ad-hoc fruit pieces. Tussendoor used to
+  // just get a flat buffer here since it wasn't plannable yet — now that it's
+  // a real planned slot with its own favorite's kcal, it's counted the same
+  // way as the other three, so no separate snack buffer is needed anymore.
   const FRUIT_KCAL_RESERVE = 200; // ~2 pieces of fruit, e.g. banaan + appel
   function mealBudget() {
-    const snackBuffer = 150;
-    return Math.max(0, currentGoal() - FRUIT_KCAL_RESERVE - snackBuffer);
+    return Math.max(0, currentGoal() - FRUIT_KCAL_RESERVE);
   }
 
   let pickTarget = null; // { dateISO, meal, mode: "plan" | "log" }
@@ -807,11 +829,24 @@
   document.getElementById("btn-autofill-week").addEventListener("click", autofillWeek);
 
   // ---------- RENDER: recipes ----------
+  // Favorites are shown one moment at a time via the bubble selector above
+  // the list (same control/pattern as the meal picker in "Iets gegeten"),
+  // instead of one long list mixing ontbijt/lunch/diner/tussendoor/fruit.
+  let recipesFilterMoment = "ontbijt";
+  document.querySelectorAll("#recipes-moment-segmented .segmented-opt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      recipesFilterMoment = btn.dataset.moment;
+      document.querySelectorAll("#recipes-moment-segmented .segmented-opt").forEach((b) => b.classList.toggle("is-active", b === btn));
+      renderRecipes();
+    });
+  });
+
   function renderRecipes() {
     const listEl = document.getElementById("recipe-list");
     listEl.innerHTML = "";
-    document.getElementById("recipes-empty-hint").hidden = favorites.length > 0;
-    favorites.forEach((f) => {
+    const shown = favorites.filter((f) => f.moment === recipesFilterMoment);
+    document.getElementById("recipes-empty-hint").hidden = shown.length > 0;
+    shown.forEach((f) => {
       const row = document.createElement("div");
       row.className = "recipe-row";
       row.innerHTML =
@@ -963,7 +998,10 @@
     }
   });
   document.getElementById("btn-add-weight").addEventListener("click", () => openSheet("sheet-add-weight"));
-  document.getElementById("btn-add-recipe").addEventListener("click", () => openSheet("sheet-add-recipe"));
+  document.getElementById("btn-add-recipe").addEventListener("click", () => {
+    openSheet("sheet-add-recipe");
+    syncRecipeNameClear();
+  });
 
   // --- add entry sheet ---
   let selectedMeal = guessMealForNow();
@@ -990,6 +1028,7 @@
       chip.addEventListener("click", () => {
         log.push({ id: uid(), dateISO: todayISO, meal, name: f.name, kcal: f.kcal });
         save(KEYS.log, log);
+        syncLogToPlanSlot(meal, { name: f.name, kcal: f.kcal });
         document.getElementById("entry-name").value = "";
         document.getElementById("entry-kcal").value = "";
         closeSheets();
@@ -1062,11 +1101,19 @@
   });
 
   // --- add recipe sheet ---
-  document.querySelectorAll("#recipe-mode-segmented .segmented-opt").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#recipe-mode-segmented .segmented-opt").forEach((b) => b.classList.toggle("is-active", b === btn));
-      document.getElementById("recipe-url-block").hidden = btn.dataset.rmode !== "url";
-    });
+  // "x" button inside the Naam field — mainly there so an autofilled name
+  // (from a pasted link) can be wiped in one tap instead of select-all +
+  // delete, to type a different name from scratch.
+  const recipeNameInput = document.getElementById("recipe-name");
+  const btnClearRecipeName = document.getElementById("btn-clear-recipe-name");
+  function syncRecipeNameClear() {
+    btnClearRecipeName.hidden = !recipeNameInput.value;
+  }
+  recipeNameInput.addEventListener("input", syncRecipeNameClear);
+  btnClearRecipeName.addEventListener("click", () => {
+    recipeNameInput.value = "";
+    syncRecipeNameClear();
+    recipeNameInput.focus();
   });
 
   // Deriving a readable name from a recipe URL, used instead of trying to
@@ -1095,6 +1142,7 @@
       document.getElementById("recipe-moment").value = guessMoment(name);
       document.getElementById("recipe-basis").value = guessBasis(name);
       document.getElementById("recipe-keuken").value = guessKeuken(name);
+      syncRecipeNameClear();
     }
   });
 
@@ -1117,9 +1165,11 @@
       toast("Vul in elk geval een naam en calorieën in");
       return;
     }
-    favorites.push({ id: uid(), name, kcal, moment, basis, keuken, source: "manual" });
+    const source = document.getElementById("recipe-url").value.trim() ? "url" : "manual";
+    favorites.push({ id: uid(), name, kcal, moment, basis, keuken, source });
     save(KEYS.favorites, favorites);
     ["recipe-name", "recipe-kcal", "recipe-url"].forEach((id) => (document.getElementById(id).value = ""));
+    syncRecipeNameClear();
     document.getElementById("recipe-moment").value = "diner";
     document.getElementById("recipe-basis").value = "anders";
     document.getElementById("recipe-keuken").value = "Overig";

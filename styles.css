@@ -362,7 +362,7 @@ button, input, select, textarea{
   padding: 9px 0; border-top: 1px solid var(--line);
 }
 .plan-slot:first-of-type{ border-top: none; }
-.plan-slot-label{ font-size: 13px; color: var(--ink-muted); width: 58px; flex-shrink: 0; }
+.plan-slot-label{ font-size: 13px; color: var(--ink-muted); width: 80px; flex-shrink: 0; }
 .plan-slot-value{
   flex:1; text-align:left; background:none; border:none; font-size: 15px;
   color: var(--ink); padding: 6px 4px;
@@ -393,6 +393,16 @@ input[type="text"], input[type="number"], input[type="url"], select, textarea{
   border: 1px solid var(--line); background: var(--bg); font-size: 16px;
 }
 textarea{ resize: vertical; }
+
+.field-with-clear{ position: relative; }
+.field-with-clear input{ padding-right: 40px; }
+.field-clear-btn{
+  position:absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 30px; height: 30px; border-radius: 50%; border:none; background:none;
+  color: var(--ink-muted); font-size: 15px;
+  display:flex; align-items:center; justify-content:center;
+}
+.field-clear-btn:active{ background: var(--bg-wash); }
 .calc-result{ margin-top: 14px; font-size: 14.5px; color: var(--ink-muted); }
 .calc-result strong{ color: var(--moss-deep); font-family: var(--font-display); font-size: 17px; }
 
@@ -402,6 +412,7 @@ textarea{ resize: vertical; }
   font-size: 13.5px; color: var(--ink-muted);
 }
 .segmented-opt.is-active{ background:#fff; color: var(--moss-deep); font-weight:600; box-shadow: 0 1px 3px rgba(34,51,36,.12); }
+#recipes-moment-segmented{ margin-bottom: 14px; }
 
 .button-row{ display:flex; gap: 10px; margin-top: 4px; }
 .btn-secondary{

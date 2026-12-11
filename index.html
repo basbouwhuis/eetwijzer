@@ -101,10 +101,17 @@
         <p class="eyebrowless-title">Komende 7 dagen</p>
         <h1 id="plan-range">Planning</h1>
       </div>
-      <button class="icon-btn" id="btn-autofill-week" aria-label="Automatisch invullen">✦</button>
+      <button class="icon-btn" id="btn-autofill-week" aria-label="Automatisch invullen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;">
+          <line x1="4" y1="20" x2="14" y2="10"></line>
+          <path d="M18,3 L19.1,5.9 L22,7 L19.1,8.1 L18,11 L16.9,8.1 L14,7 L16.9,5.9 Z" fill="currentColor" stroke="none"></path>
+          <circle cx="20.5" cy="13.5" r="1" fill="currentColor" stroke="none"></circle>
+          <circle cx="7" cy="5" r="0.9" fill="currentColor" stroke="none"></circle>
+        </svg>
+      </button>
     </header>
 
-    <p class="hint-text">Tik op een moment om een favoriet te kiezen. Voor vandaag wordt dit direct gelogd. Automatisch invullen houdt rekening met je streefdoel en laat ruimte voor fruit en een snack, en kiest het juiste soort recept per moment.</p>
+    <p class="hint-text">Tik op een moment om een favoriet te kiezen. Voor vandaag wordt dit direct gelogd. Automatisch invullen houdt rekening met je streefdoel en laat ruimte voor fruit, en kiest het juiste soort recept per moment.</p>
 
     <div class="plan-list" id="plan-list">
       <!-- 7 day-cards injected here -->
@@ -181,16 +188,24 @@
     <header class="view-header">
       <div>
         <p class="eyebrowless-title">Jouw lijst</p>
-        <h1>Recepten &amp; favorieten</h1>
+        <h1>Favorieten</h1>
       </div>
       <button class="icon-btn" id="btn-add-recipe" aria-label="Toevoegen">+</button>
     </header>
 
     <p class="hint-text">Voeg iets handmatig toe, of plak een link naar een recept — de naam wordt dan automatisch overgenomen.</p>
 
+    <div class="segmented" id="recipes-moment-segmented">
+      <button class="segmented-opt is-active" data-moment="ontbijt">Ontbijt</button>
+      <button class="segmented-opt" data-moment="lunch">Lunch</button>
+      <button class="segmented-opt" data-moment="diner">Diner</button>
+      <button class="segmented-opt" data-moment="snack">Tussendoor</button>
+      <button class="segmented-opt" data-moment="fruit">Fruit</button>
+    </div>
+
     <div class="recipe-list" id="recipe-list"></div>
 
-    <p class="empty-hint" id="recipes-empty-hint" hidden>Nog geen favorieten. Dingen die je vaak eet, zet je hier één keer neer — daarna is loggen én plannen een tikje.</p>
+    <p class="empty-hint" id="recipes-empty-hint" hidden>Nog geen favorieten in deze categorie. Dingen die je vaak eet, zet je hier één keer neer — daarna is loggen én plannen piece of cake.</p>
   </section>
 
   <!-- ===================== INSTELLINGEN ===================== -->
@@ -284,15 +299,9 @@
     <button class="tab" data-view="recipes">
       <span class="tab-icon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="6.3" y1="3" x2="6.3" y2="9"></line>
-          <line x1="8.5" y1="3" x2="8.5" y2="9"></line>
-          <line x1="10.7" y1="3" x2="10.7" y2="9"></line>
-          <line x1="6.3" y1="9" x2="10.7" y2="9"></line>
-          <line x1="8.5" y1="9" x2="8.5" y2="21"></line>
-          <polygon points="16.5,3 18.3,9.3 14.7,9.3" fill="currentColor" stroke="none"></polygon>
-          <line x1="16.5" y1="9.3" x2="16.5" y2="21"></line>
+          <polygon points="12,2.5 14.17,9.01 21.03,9.06 15.52,13.14 17.58,19.69 12,15.7 6.42,19.69 8.48,13.14 2.97,9.06 9.83,9.01" fill="currentColor" stroke="currentColor" stroke-linejoin="round"></polygon>
         </svg>
-      </span><span class="tab-label">Recepten</span>
+      </span><span class="tab-label">Favorieten</span>
     </button>
   </nav>
 
@@ -308,7 +317,7 @@
       <button class="segmented-opt is-active" data-meal="ontbijt">Ontbijt</button>
       <button class="segmented-opt" data-meal="lunch">Lunch</button>
       <button class="segmented-opt" data-meal="diner">Diner</button>
-      <button class="segmented-opt" data-meal="snack">Snack</button>
+      <button class="segmented-opt" data-meal="snack">Tussendoor</button>
       <button class="segmented-opt" data-meal="fruit">Fruit</button>
     </div>
 
@@ -339,19 +348,17 @@
     <div class="sheet-handle"></div>
     <h2>Toevoegen aan favorieten</h2>
 
-    <div class="segmented" id="recipe-mode-segmented">
-      <button class="segmented-opt is-active" data-rmode="manual">Handmatig</button>
-      <button class="segmented-opt" data-rmode="url">Via link</button>
-    </div>
-
-    <div id="recipe-url-block" hidden>
+    <div id="recipe-url-block">
       <label class="field-label" for="recipe-url">Link naar recept</label>
       <input type="url" id="recipe-url" placeholder="https://...">
       <p class="hint-text">De naam wordt automatisch overgenomen uit de link — pas 'm aan waar nodig.</p>
     </div>
 
     <label class="field-label" for="recipe-name">Naam</label>
-    <input type="text" id="recipe-name" placeholder="bv. Linzensoep">
+    <div class="field-with-clear">
+      <input type="text" id="recipe-name" placeholder="bv. Linzensoep">
+      <button type="button" class="field-clear-btn" id="btn-clear-recipe-name" aria-label="Naam wissen" hidden>✕</button>
+    </div>
 
     <label class="field-label" for="recipe-kcal">Calorieën per portie (kcal)</label>
     <input type="number" id="recipe-kcal" inputmode="numeric" placeholder="bv. 420">
@@ -361,6 +368,8 @@
       <option value="ontbijt">Ontbijt</option>
       <option value="lunch">Lunch</option>
       <option value="diner" selected>Diner</option>
+      <option value="snack">Tussendoor</option>
+      <option value="fruit">Fruit</option>
     </select>
 
     <label class="field-label" for="recipe-basis">Basis</label>
@@ -408,7 +417,7 @@
     <div class="pick-recipe-list" id="pick-recipe-list">
       <!-- favorite options injected here -->
     </div>
-    <p class="empty-hint" id="pick-recipe-empty-hint" hidden>Nog geen favorieten. Voeg eerst recepten toe via het Recepten-tabblad.</p>
+    <p class="empty-hint" id="pick-recipe-empty-hint" hidden>Nog geen favorieten. Voeg eerst recepten toe via het Favorieten-tabblad.</p>
     <div class="sheet-actions">
       <button class="btn-secondary" id="btn-clear-pick">Moment leegmaken</button>
       <button class="btn-secondary" id="btn-cancel-pick">Annuleren</button>
