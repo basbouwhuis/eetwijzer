@@ -324,7 +324,7 @@ button, input, select, textarea{
   background:#fff; border:1px solid var(--line); border-radius: var(--radius-s);
   padding: 14px 16px;
 }
-.recipe-row-main{ display:flex; flex-direction:column; }
+.recipe-row-main{ display:flex; flex-direction:column; cursor:pointer; }
 .recipe-row-name{ font-size: 16px; }
 .recipe-row-meta{ font-size: 13px; color: var(--ink-muted); margin-top: 2px; }
 .recipe-row-actions{ display:flex; gap: 6px; }
@@ -364,10 +364,16 @@ button, input, select, textarea{
 .plan-slot:first-of-type{ border-top: none; }
 .plan-slot-label{ font-size: 13px; color: var(--ink-muted); width: 80px; flex-shrink: 0; }
 .plan-slot-value{
-  flex:1; text-align:left; background:none; border:none; font-size: 15px;
+  flex:1; text-align:left; background:none; border:none; font-size: 14px;
   color: var(--ink); padding: 6px 4px;
 }
 .plan-slot-value.is-empty{ color: var(--moss-deep); font-weight: 600; }
+.plan-slot-link{
+  display:flex; align-items:center; justify-content:center; flex-shrink:0;
+  width: 26px; height: 26px; border-radius: 50%; background: var(--bg-wash);
+  color: var(--moss); margin-right: 2px;
+}
+.plan-slot-link svg{ width: 13px; height: 13px; }
 .plan-slot-clear{ background:none; border:none; color: var(--ink-muted); font-size:16px; padding: 4px 6px; }
 
 .pick-recipe-list{
@@ -381,6 +387,63 @@ button, input, select, textarea{
 .pick-option-name{ font-size: 15px; }
 .pick-option-meta{ font-size: 12.5px; color: var(--ink-muted); margin-top:2px; }
 
+/* ---------- plan slot: current dish quick actions ---------- */
+.pick-current-card{
+  background: var(--bg-wash); border-radius: var(--radius-m); padding: 14px; margin-bottom: 4px;
+}
+.pick-current-name{ font-size: 15px; font-weight:600; margin:0 0 2px; }
+.pick-current-kcal{ font-size: 12.5px; color: var(--ink-muted); margin: 0 0 12px; }
+.pick-quick-actions{ display:flex; gap:6px; }
+.pick-quick-btn{
+  flex:1; display:flex; flex-direction:column; align-items:center; gap:4px;
+  background:#fff; border:1px solid var(--line); border-radius: var(--radius-s);
+  padding: 9px 2px; color: var(--moss); font-size: 11px;
+}
+.pick-quick-btn svg{ width:16px; height:16px; }
+.pick-quick-btn:disabled{ color: var(--line); cursor: not-allowed; }
+#btn-quick-clear{ color: var(--ink-muted); }
+#share-panel{ margin-top:10px; padding-top:10px; border-top:1px solid var(--line); }
+#share-panel .hint-text{ margin: 0 0 8px; }
+.share-options{ display:flex; flex-direction:column; gap:6px; }
+.share-option{
+  display:flex; align-items:center; gap:8px;
+  background:#fff; border:1px solid var(--line); border-radius: var(--radius-s);
+  padding: 9px 12px; font-size: 13px; color: var(--ink); width:100%; text-align:left;
+}
+.share-option svg{ width:15px; height:15px; flex-shrink:0; color: var(--moss); }
+
+/* ---------- plan slot: swap with another day ---------- */
+.link-back-btn{
+  display:flex; align-items:center; gap:4px; background:none; border:none;
+  color: var(--ink-muted); font-size:13px; padding: 0 0 10px;
+}
+.link-back-btn svg{ width:14px; height:14px; }
+.swap-day-list{ display:flex; flex-direction:column; gap:8px; max-height: 48vh; overflow-y:auto; }
+.swap-day-row{
+  display:flex; align-items:center; gap:10px;
+  background: var(--bg); border:1px solid var(--line); border-radius: var(--radius-s);
+  padding: 9px 12px; text-align:left; width:100%;
+}
+.swap-day-badge{
+  display:flex; align-items:center; justify-content:center; flex-shrink:0;
+  width:34px; height:34px; border-radius:9px; background: var(--bg-wash);
+  color: var(--moss-deep); font-size:12px; font-weight:600; text-transform:uppercase;
+}
+.swap-day-info{ font-size: 13.5px; flex:1; min-width:0; }
+.swap-day-kcal{ font-size:12px; color: var(--ink-muted); }
+
+/* ---------- plan slot: recipe detail (no-url fallback for Open) ---------- */
+.detail-kookboek-row{
+  display:flex; align-items:center; gap:8px; font-size:14px;
+  color: var(--ink-muted); margin: 0 0 14px;
+}
+.detail-kookboek-row svg{ width:16px; height:16px; color: var(--moss); flex-shrink:0; }
+.detail-ingredients-text{
+  white-space: pre-wrap; font-size: 14px; line-height: 1.6; color: var(--ink);
+  background:#fff; border:1px solid var(--line); border-radius: var(--radius-s);
+  padding: 12px 14px; margin: 0;
+}
+
 /* ---------- settings ---------- */
 .settings-block{
   background:#fff; border:1px solid var(--line); border-radius: var(--radius-m);
@@ -393,6 +456,10 @@ input[type="text"], input[type="number"], input[type="url"], select, textarea{
   border: 1px solid var(--line); background: var(--bg); font-size: 16px;
 }
 textarea{ resize: vertical; }
+
+.field-row{ display:flex; gap:10px; }
+.field-row-main{ flex:1; min-width:0; }
+.field-row-side{ flex: 0 0 84px; }
 
 .field-with-clear{ position: relative; }
 .field-with-clear input{ padding-right: 40px; }
