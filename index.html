@@ -351,7 +351,6 @@
     <div id="recipe-url-block">
       <label class="field-label" for="recipe-url">Link naar recept</label>
       <input type="url" id="recipe-url" placeholder="https://...">
-      <p class="hint-text">De naam wordt automatisch overgenomen uit de link — pas 'm aan waar nodig.</p>
     </div>
 
     <label class="field-label" for="recipe-name">Naam</label>
@@ -362,6 +361,20 @@
 
     <label class="field-label" for="recipe-kcal">Calorieën per portie (kcal)</label>
     <input type="number" id="recipe-kcal" inputmode="numeric" placeholder="bv. 420">
+
+    <label class="field-label" for="recipe-ingredients">Ingrediënten (optioneel)</label>
+    <textarea id="recipe-ingredients" rows="5" placeholder="bv.&#10;300g linzen&#10;1 ui&#10;2 wortels"></textarea>
+
+    <div class="field-row">
+      <div class="field-row-main">
+        <label class="field-label" for="recipe-kookboek">Kookboek (optioneel)</label>
+        <input type="text" id="recipe-kookboek" placeholder="bv. Jamie's 30 Minute Meals">
+      </div>
+      <div class="field-row-side">
+        <label class="field-label" for="recipe-pagina">Pagina</label>
+        <input type="number" id="recipe-pagina" inputmode="numeric" min="1" step="1" placeholder="bv. 42">
+      </div>
+    </div>
 
     <label class="field-label" for="recipe-moment">Moment</label>
     <select id="recipe-moment">
@@ -414,12 +427,80 @@
   <div class="sheet" id="sheet-pick-recipe" hidden>
     <div class="sheet-handle"></div>
     <h2 id="pick-recipe-title">Kies een recept</h2>
+
+    <div id="pick-current-block" hidden>
+      <div class="pick-current-card">
+        <p class="pick-current-name" id="pick-current-name"></p>
+        <p class="pick-current-kcal" id="pick-current-kcal"></p>
+        <div class="pick-quick-actions">
+          <button class="pick-quick-btn" id="btn-quick-open" aria-label="Open recept">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            <span>Open</span>
+          </button>
+          <button class="pick-quick-btn" id="btn-quick-share" aria-label="Deel recept">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="2.2"/><circle cx="6" cy="12" r="2.2"/><circle cx="18" cy="19" r="2.2"/><line x1="8" y1="10.8" x2="16" y2="6.2"/><line x1="8" y1="13.2" x2="16" y2="17.8"/></svg>
+            <span>Delen</span>
+          </button>
+          <button class="pick-quick-btn" id="btn-quick-swap" aria-label="Wissel met andere dag">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11a4 4 0 0 1 4 4v1"/><polyline points="15 3 19 7 15 11"/><path d="M20 17H9a4 4 0 0 1-4-4v-1"/><polyline points="9 21 5 17 9 13"/></svg>
+            <span>Wissel</span>
+          </button>
+          <button class="pick-quick-btn" id="btn-quick-clear" aria-label="Moment leegmaken">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <span>Leeg</span>
+          </button>
+        </div>
+        <div id="share-panel" hidden>
+          <p class="hint-text">Kies hoe je het recept wilt delen.</p>
+          <div class="share-options">
+            <button class="share-option" id="btn-share-whatsapp">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+              Deel via WhatsApp
+            </button>
+            <button class="share-option" id="btn-share-copy">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span id="btn-share-copy-label">Kopieer link</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <p class="hint-text">Of kies een ander recept</p>
+    </div>
+
     <div class="pick-recipe-list" id="pick-recipe-list">
       <!-- favorite options injected here -->
     </div>
     <p class="empty-hint" id="pick-recipe-empty-hint" hidden>Nog geen favorieten. Voeg eerst recepten toe via het Favorieten-tabblad.</p>
+
+    <div id="pick-swap-block" hidden>
+      <button class="link-back-btn" id="btn-swap-back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        Terug
+      </button>
+      <h2 id="swap-title">Verwissel</h2>
+      <p class="hint-text" id="swap-desc"></p>
+      <div class="swap-day-list" id="swap-day-list"></div>
+    </div>
+
+    <div id="pick-detail-block" hidden>
+      <button class="link-back-btn" id="btn-detail-back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        Terug
+      </button>
+      <h2 id="detail-title"></h2>
+      <p class="hint-text" id="detail-kcal"></p>
+      <div class="detail-kookboek-row" id="detail-kookboek-row" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-1.5-1-3.5-1.5-5.5-1.5S3 6 3 6v12s1.5-.5 3.5-.5 4 .5 5.5 1.5m0-12c1.5-1 3.5-1.5 5.5-1.5S21 6 21 6v12s-1.5-.5-3.5-.5-4 .5-5.5 1.5m0-12v12"/></svg>
+        <span id="detail-kookboek-text"></span>
+      </div>
+      <div id="detail-ingredients-block" hidden>
+        <p class="field-label">Ingrediënten</p>
+        <p class="detail-ingredients-text" id="detail-ingredients-text"></p>
+      </div>
+      <p class="empty-hint" id="detail-empty-hint" hidden>Geen ingrediënten of kookboek opgeslagen voor dit recept.</p>
+    </div>
+
     <div class="sheet-actions">
-      <button class="btn-secondary" id="btn-clear-pick">Moment leegmaken</button>
       <button class="btn-secondary" id="btn-cancel-pick">Annuleren</button>
     </div>
   </div>

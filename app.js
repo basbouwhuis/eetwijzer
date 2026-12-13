@@ -28,6 +28,11 @@
   }
 
   let favorites = load(KEYS.favorites, []);
+  // Set to a favorite's id while the add/edit recipe sheet is open for an
+  // existing favorite (tapped from the list to edit it), null while it's
+  // open for adding a brand new one. Lets one sheet + one save handler
+  // serve both flows.
+  let editingFavoriteId = null;
   let log = load(KEYS.log, []);
   let weight = load(KEYS.weight, []);
   let hydration = load(KEYS.hydration, {});
@@ -496,6 +501,13 @@
     return (i === 0 ? "Vandaag · " : "") + cap + " " + short;
   }
 
+  // Short weekday abbreviation (ma/di/wo/do/vr/za/zo) — used in the swap
+  // day badges, where a full weekday name wouldn't fit.
+  function dayAbbrev(dateISO) {
+    const d = new Date(dateISO + "T00:00:00");
+    return d.toLocaleDateString("nl-NL", { weekday: "short" });
+  }
+
   function getPlanDay(dateISO) {
     return Object.assign({ ontbijt: null, lunch: null, diner: null, snack: null }, weekplan[dateISO] || {});
   }
@@ -650,6 +662,22 @@
         slot.appendChild(valueBtn);
 
         if (f) {
+          if (f.url) {
+            const linkBtn = document.createElement("a");
+            linkBtn.className = "plan-slot-link";
+            linkBtn.href = f.url;
+            linkBtn.target = "_blank";
+            linkBtn.rel = "noopener";
+            linkBtn.setAttribute("aria-label", "Open recept");
+            linkBtn.innerHTML =
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+              '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>' +
+              '<polyline points="15 3 21 3 21 9"/>' +
+              '<line x1="10" y1="14" x2="21" y2="3"/>' +
+              "</svg>";
+            slot.appendChild(linkBtn);
+          }
+
           const clearBtn = document.createElement("button");
           clearBtn.className = "plan-slot-clear";
           clearBtn.setAttribute("aria-label", "Moment leegmaken");
@@ -675,9 +703,40 @@
       mode === "log"
         ? MEAL_LABELS[meal] + " — kies een recept"
         : MEAL_LABELS[meal] + " — " + dayLabel(dateISO, next7Dates().indexOf(dateISO));
-    document.getElementById("btn-clear-pick").hidden = mode === "log";
+
+    document.getElementById("share-panel").hidden = true;
+    showPickMainView();
     renderPickerList();
     openSheet("sheet-pick-recipe");
+  }
+
+  // Fills (or hides) the current-dish card with its quick actions. Open and
+  // Delen both work either way now — url when there is one, otherwise the
+  // recipe card (ingredients/kookboek, or as text for Delen) — so Open is
+  // only disabled when there's truly nothing to show, and Delen is never
+  // disabled since every favorite has at least a name + kcal to share.
+  function renderCurrentDishBlock(f) {
+    const block = document.getElementById("pick-current-block");
+    block.hidden = !f;
+    if (!f) return;
+    document.getElementById("pick-current-name").textContent = f.name;
+    document.getElementById("pick-current-kcal").textContent = f.kcal + " kcal";
+    document.getElementById("btn-quick-open").disabled = !(f.url || f.ingredients || f.kookboek || f.pagina);
+    document.getElementById("btn-quick-share").disabled = false;
+  }
+
+  // Resets the sheet to its default "favorites list" view — used on open,
+  // and when backing out of the swap or recipe-detail sub-views.
+  function showPickMainView() {
+    document.getElementById("pick-swap-block").hidden = true;
+    document.getElementById("pick-detail-block").hidden = true;
+    document.getElementById("pick-recipe-list").hidden = false;
+    document.getElementById("pick-recipe-empty-hint").hidden = favorites.length > 0;
+    const current =
+      pickTarget && pickTarget.mode === "plan"
+        ? resolvePlanSlot(getPlanDay(pickTarget.dateISO)[pickTarget.meal])
+        : null;
+    renderCurrentDishBlock(current);
   }
 
   function renderPickerList() {
@@ -725,11 +784,207 @@
   }
 
   document.getElementById("btn-cancel-pick").addEventListener("click", closeSheets);
-  document.getElementById("btn-clear-pick").addEventListener("click", () => {
+
+  document.getElementById("btn-quick-clear").addEventListener("click", () => {
     if (pickTarget) setPlanSlot(pickTarget.dateISO, pickTarget.meal, null);
     closeSheets();
     renderPlan();
   });
+
+  document.getElementById("btn-quick-open").addEventListener("click", () => {
+    if (!pickTarget) return;
+    const f = resolvePlanSlot(getPlanDay(pickTarget.dateISO)[pickTarget.meal]);
+    if (!f) return;
+    if (f.url) {
+      window.open(f.url, "_blank", "noopener");
+      return;
+    }
+    // No url saved for this favorite — fall back to a recipe card with
+    // whatever's there (ingredients and/or the kookboek + pagina) instead
+    // of just doing nothing.
+    renderDetailBlock(f);
+    document.getElementById("pick-recipe-list").hidden = true;
+    document.getElementById("pick-recipe-empty-hint").hidden = true;
+    document.getElementById("pick-current-block").hidden = true;
+    document.getElementById("pick-detail-block").hidden = false;
+  });
+
+  document.getElementById("btn-detail-back").addEventListener("click", showPickMainView);
+
+  // Fills the no-url fallback recipe card: ingredients as typed, and a
+  // "Kookboek · p. X" line when either is set. Shows an empty-hint instead
+  // on the rare case a favorite has neither (shouldn't normally be
+  // reachable since Open is disabled then — see renderCurrentDishBlock).
+  function renderDetailBlock(f) {
+    document.getElementById("detail-title").textContent = f.name;
+    document.getElementById("detail-kcal").textContent = f.kcal + " kcal";
+
+    const kookboekRow = document.getElementById("detail-kookboek-row");
+    if (f.kookboek || f.pagina) {
+      const parts = [];
+      if (f.kookboek) parts.push(f.kookboek);
+      if (f.pagina) parts.push("p. " + f.pagina);
+      document.getElementById("detail-kookboek-text").textContent = parts.join(" · ");
+      kookboekRow.hidden = false;
+    } else {
+      kookboekRow.hidden = true;
+    }
+
+    const ingredientsBlock = document.getElementById("detail-ingredients-block");
+    if (f.ingredients) {
+      document.getElementById("detail-ingredients-text").textContent = f.ingredients;
+      ingredientsBlock.hidden = false;
+    } else {
+      ingredientsBlock.hidden = true;
+    }
+
+    document.getElementById("detail-empty-hint").hidden = !!(f.kookboek || f.pagina || f.ingredients);
+  }
+
+  // Plain-text version of the recipe card, used to share a favorite that
+  // has no url — includes everything: name + kcal, the kookboek/pagina
+  // reference, and the full ingredients list, each only if set.
+  function buildShareText(f) {
+    const lines = [f.name + " — " + f.kcal + " kcal"];
+    if (f.kookboek || f.pagina) {
+      let line = "Uit: " + (f.kookboek || "kookboek");
+      if (f.pagina) line += ", p. " + f.pagina;
+      lines.push(line);
+    }
+    if (f.ingredients) {
+      lines.push("");
+      lines.push("Ingrediënten:");
+      lines.push(f.ingredients);
+    }
+    return lines.join("\n");
+  }
+
+  document.getElementById("btn-quick-share").addEventListener("click", () => {
+    if (!pickTarget) return;
+    const f = resolvePlanSlot(getPlanDay(pickTarget.dateISO)[pickTarget.meal]);
+    if (!f) return;
+    if (typeof navigator.share === "function") {
+      const payload = f.url ? { title: f.name, url: f.url } : { title: f.name, text: buildShareText(f) };
+      navigator.share(payload).catch(() => {});
+      return;
+    }
+    // No Web Share API (most desktop browsers) — fall back to a small
+    // inline panel with the two most useful options by hand. "Kopieer"
+    // label reflects what's actually being copied: the url, or the full
+    // recipe-card text when there isn't one.
+    document.getElementById("btn-share-copy-label").textContent = f.url ? "Kopieer link" : "Kopieer tekst";
+    const panel = document.getElementById("share-panel");
+    panel.hidden = !panel.hidden;
+  });
+
+  document.getElementById("btn-share-whatsapp").addEventListener("click", () => {
+    if (!pickTarget) return;
+    const f = resolvePlanSlot(getPlanDay(pickTarget.dateISO)[pickTarget.meal]);
+    if (!f) return;
+    const text = f.url ? f.name + " — " + f.url : buildShareText(f);
+    window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
+  });
+
+  document.getElementById("btn-share-copy").addEventListener("click", () => {
+    if (!pickTarget) return;
+    const f = resolvePlanSlot(getPlanDay(pickTarget.dateISO)[pickTarget.meal]);
+    if (!f) return;
+    const text = f.url || buildShareText(f);
+    navigator.clipboard
+      .writeText(text)
+      .then(() => toast(f.url ? "Link gekopieerd" : "Tekst gekopieerd"))
+      .catch(() => toast("Kopiëren niet gelukt"));
+  });
+
+  document.getElementById("btn-quick-swap").addEventListener("click", () => {
+    if (!pickTarget) return;
+    renderSwapDayList();
+    document.getElementById("pick-recipe-list").hidden = true;
+    document.getElementById("pick-recipe-empty-hint").hidden = true;
+    document.getElementById("pick-current-block").hidden = true;
+    document.getElementById("pick-swap-block").hidden = false;
+  });
+
+  document.getElementById("btn-swap-back").addEventListener("click", showPickMainView);
+
+  // Lists the other 6 days for this same meal, each showing its current
+  // dish (or "Leeg"), so swapping is an informed choice rather than a leap
+  // of faith. Restricted to the same meal on purpose — swapping diner for
+  // lunch would also scramble each day's kcal budget.
+  function renderSwapDayList() {
+    const { dateISO, meal } = pickTarget;
+    document.getElementById("swap-title").textContent = "Verwissel " + MEAL_LABELS[meal].toLowerCase();
+    const current = resolvePlanSlot(getPlanDay(dateISO)[meal]);
+    document.getElementById("swap-desc").textContent = current
+      ? current.name + " staat nu op " + dayAbbrev(dateISO) + ". Kies de dag om mee te verwisselen."
+      : "Kies de dag om mee te verwisselen.";
+
+    const listEl = document.getElementById("swap-day-list");
+    listEl.innerHTML = "";
+    const days = next7Dates();
+    days
+      .filter((d) => d !== dateISO)
+      .forEach((d) => {
+        const f = resolvePlanSlot(getPlanDay(d)[meal]);
+        const row = document.createElement("button");
+        row.className = "swap-day-row";
+        row.innerHTML =
+          '<span class="swap-day-badge"></span><span class="swap-day-info"></span>';
+        row.querySelector(".swap-day-badge").textContent = dayAbbrev(d);
+        const info = row.querySelector(".swap-day-info");
+        if (f) {
+          info.innerHTML = "";
+          const nameEl = document.createElement("span");
+          nameEl.textContent = f.name;
+          const kcalEl = document.createElement("span");
+          kcalEl.className = "swap-day-kcal";
+          kcalEl.textContent = f.kcal + " kcal";
+          info.appendChild(nameEl);
+          info.appendChild(document.createElement("br"));
+          info.appendChild(kcalEl);
+        } else {
+          info.innerHTML = '<span class="swap-day-kcal">Leeg</span>';
+        }
+        row.addEventListener("click", () => {
+          swapPlanSlot(meal, dateISO, d);
+          closeSheets();
+          renderPlan();
+          toast("Verwisseld met " + dayAbbrev(d));
+        });
+        listEl.appendChild(row);
+      });
+  }
+
+  // Swaps whatever is planned for `meal` between two days (favorite id,
+  // ad-hoc {name,kcal}, or empty — any combination). Mirrors setPlanSlot's
+  // own today-sync logic so Vandaag stays correct if either side is today.
+  function swapPlanSlot(meal, dateA, dateB) {
+    const valueA = getPlanDay(dateA)[meal];
+    const valueB = getPlanDay(dateB)[meal];
+    setPlanSlotOnly(dateA, meal, valueB);
+    setPlanSlotOnly(dateB, meal, valueA);
+
+    function syncTodaySide(dateISO, oldValue, newValue) {
+      if (dateISO !== todayISO) return;
+      const oldF = resolvePlanSlot(oldValue);
+      const newF = resolvePlanSlot(newValue);
+      if (oldF && (!newF || newF.name !== oldF.name)) {
+        log = log.filter((e) => !(e.dateISO === todayISO && e.meal === meal && e.name === oldF.name));
+      }
+      if (newF) {
+        const alreadyLogged = log.some(
+          (e) => e.dateISO === todayISO && e.meal === meal && e.name === newF.name
+        );
+        if (!alreadyLogged) {
+          log.push({ id: uid(), dateISO: todayISO, meal, name: newF.name, kcal: newF.kcal });
+        }
+      }
+    }
+    syncTodaySide(dateA, valueA, valueB);
+    syncTodaySide(dateB, valueB, valueA);
+    save(KEYS.log, log);
+  }
+
 
   // ---------- autofill ----------
   // Fills only empty slots, one meal category at a time (ontbijt, then
@@ -859,7 +1114,9 @@
         "</div>";
       row.querySelector(".recipe-row-name").textContent = f.name;
       row.querySelector(".recipe-row-meta").textContent = recipeMetaText(f);
-      row.querySelector(".recipe-del-btn").addEventListener("click", () => {
+      row.querySelector(".recipe-row-main").addEventListener("click", () => openAddRecipeSheet(f));
+      row.querySelector(".recipe-del-btn").addEventListener("click", (e) => {
+        e.stopPropagation();
         favorites = favorites.filter((x) => x.id !== f.id);
         save(KEYS.favorites, favorites);
         renderRecipes();
@@ -987,10 +1244,31 @@
     if (e.target === backdrop) closeSheets();
   });
 
+  // Opens the add/edit-recipe sheet. Pass a favorite to edit it in place
+  // (e.g. to attach a url to one that doesn't have one yet); pass nothing
+  // to add a brand new favorite.
+  function openAddRecipeSheet(favorite) {
+    editingFavoriteId = favorite ? favorite.id : null;
+    document.querySelector("#sheet-add-recipe h2").textContent = favorite
+      ? "Favoriet bewerken"
+      : "Toevoegen aan favorieten";
+    document.getElementById("recipe-url").value = (favorite && favorite.url) || "";
+    document.getElementById("recipe-name").value = favorite ? favorite.name : "";
+    document.getElementById("recipe-kcal").value = favorite ? favorite.kcal : "";
+    document.getElementById("recipe-ingredients").value = (favorite && favorite.ingredients) || "";
+    document.getElementById("recipe-kookboek").value = (favorite && favorite.kookboek) || "";
+    document.getElementById("recipe-pagina").value = (favorite && favorite.pagina) || "";
+    document.getElementById("recipe-moment").value = favorite ? favorite.moment : recipesFilterMoment;
+    document.getElementById("recipe-basis").value = favorite ? favorite.basis : "anders";
+    document.getElementById("recipe-keuken").value = favorite ? favorite.keuken : "Overig";
+    syncRecipeNameClear();
+    openSheet("sheet-add-recipe");
+  }
+
   // FAB: context-sensitive
   document.getElementById("fab-add").addEventListener("click", () => {
     if (currentView === "dashboard") openSheet("sheet-add-weight");
-    else if (currentView === "recipes") openSheet("sheet-add-recipe");
+    else if (currentView === "recipes") openAddRecipeSheet();
     else if (currentView === "week") return; // planning uses per-slot taps + autofill instead
     else {
       openSheet("sheet-add-entry");
@@ -998,10 +1276,7 @@
     }
   });
   document.getElementById("btn-add-weight").addEventListener("click", () => openSheet("sheet-add-weight"));
-  document.getElementById("btn-add-recipe").addEventListener("click", () => {
-    openSheet("sheet-add-recipe");
-    syncRecipeNameClear();
-  });
+  document.getElementById("btn-add-recipe").addEventListener("click", () => openAddRecipeSheet());
 
   // --- add entry sheet ---
   let selectedMeal = guessMealForNow();
@@ -1165,17 +1440,57 @@
       toast("Vul in elk geval een naam en calorieën in");
       return;
     }
-    const source = document.getElementById("recipe-url").value.trim() ? "url" : "manual";
-    favorites.push({ id: uid(), name, kcal, moment, basis, keuken, source });
+    const url = document.getElementById("recipe-url").value.trim();
+    const ingredients = document.getElementById("recipe-ingredients").value.trim();
+    const kookboek = document.getElementById("recipe-kookboek").value.trim();
+    const paginaRaw = document.getElementById("recipe-pagina").value;
+    const pagina = paginaRaw ? Number(paginaRaw) : null;
+    const source = url ? "url" : "manual";
+    const wasEditing = !!editingFavoriteId;
+    if (wasEditing) {
+      const idx = favorites.findIndex((x) => x.id === editingFavoriteId);
+      if (idx !== -1) {
+        favorites[idx] = {
+          ...favorites[idx],
+          name,
+          kcal,
+          moment,
+          basis,
+          keuken,
+          source,
+          url: url || null,
+          ingredients: ingredients || null,
+          kookboek: kookboek || null,
+          pagina,
+        };
+      }
+    } else {
+      favorites.push({
+        id: uid(),
+        name,
+        kcal,
+        moment,
+        basis,
+        keuken,
+        source,
+        url: url || null,
+        ingredients: ingredients || null,
+        kookboek: kookboek || null,
+        pagina,
+      });
+    }
     save(KEYS.favorites, favorites);
-    ["recipe-name", "recipe-kcal", "recipe-url"].forEach((id) => (document.getElementById(id).value = ""));
+    ["recipe-name", "recipe-kcal", "recipe-url", "recipe-ingredients", "recipe-kookboek", "recipe-pagina"].forEach(
+      (id) => (document.getElementById(id).value = "")
+    );
     syncRecipeNameClear();
     document.getElementById("recipe-moment").value = "diner";
     document.getElementById("recipe-basis").value = "anders";
     document.getElementById("recipe-keuken").value = "Overig";
+    editingFavoriteId = null;
     closeSheets();
     switchView("recipes");
-    toast(name + " toegevoegd aan favorieten");
+    toast(name + (wasEditing ? " bijgewerkt" : " toegevoegd aan favorieten"));
   });
 
   // ---------- service worker ----------
